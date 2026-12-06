@@ -1,30 +1,29 @@
 # Mower hardware
 
-How the mower's electronics split into boards. **Status: design only, not built** (decided 2026-10-22). Building the link: [rmx-mower-gateway#62](https://github.com/rmx-lt/rmx-mower-gateway/issues/62) (gateway side) and [rmx-mower-autopilot#10](https://github.com/rmx-lt/rmx-mower-autopilot/issues/10) (autopilot side).
+How the mower's electronics split into boards. **Status: design only, not built.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
 
 ## Two boards
 
 | Board | Owns | Firmware repo |
 |---|---|---|
-| LilyGo T-SIM7600 (ESP32 + SIM7600G-H) | Communications only: LTE, MQTT over TLS, the NTRIP client, the link to the server. No hardware connection to anything but the P4 | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) ([Mower-Gateway](Mower-Gateway)) |
-| Guition JC-ESP32P4-M3-DEV (ESP32-P4 + C6) | positioning (RTK GNSS), motors, blade, battery, **safety** | [rmx-mower-autopilot](https://github.com/rmx-lt/rmx-mower-autopilot) |
+| LilyGo T-SIM7600 (ESP32 + SIM7600G-H) | The modem bridge: it copies the modem's bytes to and from the P4 unchanged, and sets the modem pins (PWRKEY, FLIGHT, DTR, STATUS) and its LED for the P4. No MQTT, no TLS, no keys | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) ([Mower-Gateway](Mower-Gateway)) |
+| Guition JC-ESP32P4-M3-DEV (ESP32-P4 + C6) | Positioning (RTK GNSS), motors, blade, battery, **safety**, and all communications: esp_modem with PPP and CMUX through the bridge, MQTT over TLS, the NTRIP client, firmware updates, the device key and certificate, later a phone link through the C6 | [rmx-mower-autopilot](https://github.com/rmx-lt/rmx-mower-autopilot) ([Mower-Autopilot](Mower-Autopilot)) |
 
-Safety lives on the P4: it stops by itself when the link to the modem board or the server's command acks are lost (see [Home](Home), architecture).
+The design is as close as possible to one ESP board with the modem on its own UART. If the mower later moves to one board, only the transport of the modem bytes and the driver of the modem pins on the P4 change.
 
-## The link
+Safety lives on the P4: it stops by itself when the server's command acks or the link to the server are lost (see [Home](Home), architecture).
 
-UART with RTS/CTS. Frames are COBS + CRC-16; the frame types and what they carry (relayed MQTT messages as JSON, the correction stream, a heartbeat) are in [Mower-Protocol](Mower-Protocol) §14.
+## The bridge link
+
+One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two channels share it: the modem's bytes, and control messages (pin commands, the modem status, flow control, a start notice). The frames and messages are in [Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart).
 
 | T-SIM7600 | Signal | P4 board (JP1) |
 |---|---|---|
 | GPIO23 | UART2 TX → RX | GPIO33 |
 | GPIO19 | UART2 RX ← TX | GPIO32 |
-| GPIO18 | RTS → CTS | GPIO47 |
-| GPIO22 | CTS ← RTS | GPIO46 |
-| GPIO21 | reset (optional, open-drain) | CHIP_PU (solder to the RST button pad) |
 | GND | | GND |
 
-P4 firmware updates go over this link into the P4's OTA slot, with rollback.
+Not verified on hardware yet. Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
 
 ## Why not the other options
 
@@ -35,7 +34,6 @@ P4 firmware updates go over this link into the P4's OTA slot, with rollback.
 
 ## Useful components
 
-- `espressif/eppp_link`: PPP/TUN between two ESPs over UART/SPI/SDIO/Ethernet (measured 2 Mbit/s TCP over UART at 3 Mbaud). The option if the P4 ever needs its own sockets.
 - `espressif/esp-serial-flasher`: flashes an ESP32-P4 over UART from another MCU (needs UART0 + BOOT + EN).
 
 ## More

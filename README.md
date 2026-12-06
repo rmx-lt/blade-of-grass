@@ -14,7 +14,7 @@ This is the **meta repository**. The project lives on GitHub:
 | **rmx-server** | [rmx-server-infra](https://github.com/rmx-lt/rmx-server-infra) | Server infrastructure: hardened Ubuntu VPS, Docker Compose, Caddy, Mosquitto |
 | | [rmx-server-app](https://github.com/rmx-lt/rmx-server-app) | Go backend (telemetry, TimescaleDB, REST/WebSocket API) and React/TypeScript frontend to monitor and control the mower |
 | **rmx-mower** | [rmx-mower-autopilot](https://github.com/rmx-lt/rmx-mower-autopilot) | Mower firmware on the ESP32-P4 board: sensors, motion, blade, safety |
-| | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) | Gateway firmware: the mower's LTE link to the server |
+| | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) | Gateway firmware: the modem bridge between the LTE modem and the autopilot |
 
 ## Local layout
 
