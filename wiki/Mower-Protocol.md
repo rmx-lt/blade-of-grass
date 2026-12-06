@@ -192,7 +192,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 |---|---|---|
 | `protocol` | string | Contract version the communications part implements |
 | `boot` | number | The autopilot's boot counter (§4.1) |
-| `bridge` | string | The bridge link to the gateway board (§14): `up` (a STATUS arrived since the last STARTED), `down` (no STATUS within 1 s after a STATUS_GET) or `incompatible` (the gateway speaks another link version) |
+| `bridge` | string | The bridge link to the gateway board (§14): `up` (a STATUS arrived since the last STARTED) or `down` (no STATUS within 1 s after a STATUS_GET) |
 | `bridge_firmware` | string or null | The gateway board's firmware version from its last STARTED (§14.3); null before the first one |
 | `ntrip` | string | `off` (no settings), `waiting` (no position yet), `connecting`, `streaming`, `error` |
 | `operator` | string or null | Network code of the mobile operator in use; null before registration |
@@ -630,7 +630,7 @@ The first byte of the payload is the message type. The rest is its body. Numbers
 
 | Type | Name | Direction | Body |
 |---|---|---|---|
-| `0x01` | STARTED | gateway → autopilot | Link version (1 byte, `1`), then the gateway firmware version, ASCII (for example `1.0.0`) |
+| `0x01` | STARTED | gateway → autopilot | The gateway firmware version, ASCII (for example `1.0.0`) |
 | `0x02` | STATUS_GET | autopilot → gateway | Empty |
 | `0x03` | STATUS | gateway → autopilot | One byte of levels: bit 0 STATUS (input from the modem), bit 1 PWRKEY, bit 2 FLIGHT, bit 3 DTR, bit 4 LED |
 | `0x04` | PIN_SET | autopilot → gateway | Pin (1 byte: `1` PWRKEY, `2` FLIGHT, `3` DTR), level (1 byte: `0` low, `1` high) |
@@ -655,7 +655,7 @@ The modem UART carries about 11.5 KB/s in each direction, the bridge link about 
 - At start, the gateway puts the modem pins in the safe state. It never pulses PWRKEY by itself, so the modem keeps running when the gateway restarts. Safe state: PWRKEY low, FLIGHT high (radio on), DTR low (modem awake), LED off.
 - Then the gateway sends STARTED. Bytes that were in the gateway's buffers before the restart are gone, and the link is not paused.
 - The autopilot sends STATUS_GET after it starts and after every STARTED, because it may have missed the STARTED of a gateway that started first.
-- An autopilot that does not know the link version in STARTED sends nothing more to the gateway and reports the link as incompatible.
+- The link has no version check. Both firmwares build against this section.
 
 ## 15. Monitor
 
