@@ -6,7 +6,7 @@ The contract between the mower and the server: MQTT topics and payloads, command
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
-Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)). The autopilot runs all of the communications and holds the mower's one MQTT connection, and the mower is one device under `mower/<name>/autopilot/…`. The `gateway/…` topics are gone. `autopilot/status` takes the last will, `ntrip_set` and `ntrip_clear` are autopilot commands (§8), and the signal and data-usage metrics are in the autopilot's catalogue (§7.2, §16). §6 now holds only the firmware update. The board-link relay is replaced by the bridge link (§14). Gone: the gateway's firmware update, `restart`, `ping`, `autopilot_reset`, the heartbeat, `autopilot_link`, `ntrip`, `operator` and the `link.*` metrics.
+Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)). The autopilot runs all of the communications and holds the mower's one MQTT connection, and the mower is one device under `mower/<name>/…`, with no `mower/<name>/` level in its topics. The `gateway/…` topics are gone. `mower/<name>/status` takes the last will, `ntrip_set` and `ntrip_clear` are autopilot commands (§8), and the signal and data-usage metrics are in the autopilot's catalogue (§7.2, §16). §6 now holds only the firmware update. The board-link relay is replaced by the bridge link (§14). Gone: the gateway's firmware update, `restart`, `ping`, `autopilot_reset`, the heartbeat, `autopilot_link`, `ntrip`, `operator` and the `link.*` metrics.
 
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
@@ -51,23 +51,23 @@ Hardware the contract assumes: drive motors with encoders, blade motor(s) with a
 
 A device's name is the CN of its client certificate ([Device-CA](Device-CA)): 1–32 characters of `[A-Za-z0-9_-]`. The broker forces the MQTT client id to the name and limits each device to `mower/<name>/#`, plus read access to `mower/status/server`. `status` cannot be a device name, because of that shared topic.
 
-The mower is one device on MQTT, and its topics are `mower/<name>/autopilot/…`. The gateway board has no MQTT connection.
+The mower is one device on MQTT, and its topics are `mower/<name>/…`. The gateway board has no MQTT connection.
 
 | Topic | Direction | QoS | Retained | Payload | § |
 |---|---|---|---|---|---|
 | `mower/status/server` | server → all | 1 | yes | `online` / `offline` (server's last will) | |
-| `mower/<name>/autopilot/status` | up | 1 | yes | `online` / `offline` (the mower's last will) | 7.1 |
-| `mower/<name>/autopilot/state` | up | 1 | yes | JSON | 7.1 |
-| `mower/<name>/autopilot/telemetry` | up | 0 | no | JSON | 7.2 |
-| `mower/<name>/autopilot/event` | up | 1 | no | JSON | 7.3 |
-| `mower/<name>/autopilot/cmd` | down | 1 | no | JSON command | 5, 8 |
-| `mower/<name>/autopilot/cmd/ack` | up | 1 | no | JSON ack | 5 |
-| `mower/<name>/autopilot/drive` | down | 0 | no | JSON setpoint | 9 |
-| `mower/<name>/autopilot/recording` | up | 1 | no | JSON points | 10 |
-| `mower/<name>/autopilot/monitor` | up | 0 | no | JSON samples | 15 |
-| `mower/<name>/autopilot/metrics/<part>` | up | 1 | yes | JSON catalogue | 16 |
-| `mower/<name>/autopilot/path/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 11, 12 |
-| `mower/<name>/autopilot/fw/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 12 |
+| `mower/<name>/status` | up | 1 | yes | `online` / `offline` (the mower's last will) | 7.1 |
+| `mower/<name>/state` | up | 1 | yes | JSON | 7.1 |
+| `mower/<name>/telemetry` | up | 0 | no | JSON | 7.2 |
+| `mower/<name>/event` | up | 1 | no | JSON | 7.3 |
+| `mower/<name>/cmd` | down | 1 | no | JSON command | 5, 8 |
+| `mower/<name>/cmd/ack` | up | 1 | no | JSON ack | 5 |
+| `mower/<name>/drive` | down | 0 | no | JSON setpoint | 9 |
+| `mower/<name>/recording` | up | 1 | no | JSON points | 10 |
+| `mower/<name>/monitor` | up | 0 | no | JSON samples | 15 |
+| `mower/<name>/metrics/<part>` | up | 1 | yes | JSON catalogue | 16 |
+| `mower/<name>/path/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 11, 12 |
+| `mower/<name>/fw/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 12 |
 
 "Up" is device → server, "down" is server → device.
 
@@ -107,7 +107,7 @@ Reliable does not mean guaranteed. A reliable message is still lost when the aut
 
 ## 5. Commands and acks
 
-Commands go to `autopilot/cmd`. Only the server publishes commands.
+Commands go to `mower/<name>/cmd`. Only the server publishes commands.
 
 ```jsonc
 // command
@@ -160,7 +160,7 @@ Commands may define more codes; they are listed with the command.
 
 `ota` (§8) updates the autopilot's image, communications included. The gateway board is not updated over the network: it is flashed over USB.
 
-1. The autopilot acks `accepted` and downloads the image over `autopilot/fw/…` (§12). `file` defaults to `<version>.bin`.
+1. The autopilot acks `accepted` and downloads the image over `mower/<name>/fw/…` (§12). `file` defaults to `<version>.bin`.
 2. It stops the motors and the blade, checks the image (its signature, its version against `version`, and `size` when given), then restarts into it. The command id is kept across the restart.
 3. When the new image runs and has reached the server, it confirms itself and sends the final ack `done` with the result `{"version", "previous", "partition"}`.
 4. If the new image does not get that far, the autopilot starts the old image again and sends the final ack `failed` with the error `rolled_back`.
@@ -178,11 +178,11 @@ While an update runs, the autopilot answers every other command with `busy`, exc
 
 ## 7. Autopilot state, telemetry and events
 
-### 7.1 `autopilot/state`
+### 7.1 `mower/<name>/state`
 
 Retained. Published when the server link comes up (§4.2) and when a field changes. It changes on transitions only; progress is in telemetry.
 
-`autopilot/status` is plain text `online` or `offline`, retained: `online` is published after every connect, `offline` is the last will. It says whether the mower is reachable. The server treats `autopilot/state` as out of date while `autopilot/status` is `offline`.
+`mower/<name>/status` is plain text `online` or `offline`, retained: `online` is published after every connect, `offline` is the last will. It says whether the mower is reachable. The server treats `mower/<name>/state` as out of date while `mower/<name>/status` is `offline`.
 
 ```json
 {
@@ -244,7 +244,7 @@ Which command is allowed in which mode, and where it leads, is one table in §8.
 
 **Faults.** The autopilot enters `fault` from any mode when it detects one of these: `motor_stall`, `blade_stall`, `battery_low` (below its critical level), `internal`. It publishes the event `fault`, and a long-running command that was running gets the fault code as its final error. `clear_fault` returns to `idle`; while the cause is still there it fails with the fault code and the mode stays `fault`.
 
-### 7.2 `autopilot/telemetry`
+### 7.2 `mower/<name>/telemetry`
 
 Every value the autopilot measures or computes, position included, is a metric from its catalogue (§16). Besides `metrics`, the message has only `time` and `boot` (§4.1).
 
@@ -281,10 +281,10 @@ The server needs a few values to draw the map, run paths and fill the app's fixe
 - "Up" is mower → network, "down" is network → mower.
 - They are counters (§16.3): bytes since boot, charted as a rate. The per-topic counters are a family (§16.2): a topic appears once it has carried data.
 - `total` is larger than `ntrip` plus the topics: the rest is encryption, connection set-up and keep-alive overhead, which the app shows as "other".
-- Maps and paths are the `autopilot/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics.
+- Maps and paths are the `mower/<name>/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics.
 - These counters and `signal.rssi` are sent every 60 s. For a live view finer than a minute, the counters can be sampled on demand (§15).
 
-### 7.3 `autopilot/event`
+### 7.3 `mower/<name>/event`
 
 Things that happen without a command. Command results are acks, not events.
 
@@ -327,7 +327,7 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 | `clear_fault` | | `fault` | `idle` | | §7.1, Faults |
 | `monitor_start` | `session`, `metrics`, `rate`, optional `hold` | any | unchanged | | §15 |
 | `monitor_stop` | optional `session` | any | unchanged | | §15 |
-| `ota` | `version` (string), optional `file` (string), optional `size` (number, bytes) | `idle` | `idle` | yes | Firmware update over `autopilot/fw/…`, §6. Result `{"version", "previous", "partition"}` |
+| `ota` | `version` (string), optional `file` (string), optional `size` (number, bytes) | `idle` | `idle` | yes | Firmware update over `mower/<name>/fw/…`, §6. Result `{"version", "previous", "partition"}` |
 | `restart` | | `idle`, `fault` | | | Acks, then restarts |
 | `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and reconnects with them at once (§13) |
 | `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
@@ -339,7 +339,7 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 
 ## 9. Live driving
 
-The server publishes setpoints on `autopilot/drive` about 10 times per second while the user drives. QoS 0, no acks.
+The server publishes setpoints on `mower/<name>/drive` about 10 times per second while the user drives. QoS 0, no acks.
 
 ```json
 { "seq": 1041, "time": 1794650000.25, "v": 0.5, "w": -0.2 }
@@ -365,7 +365,7 @@ The user drives the mower along a border; the autopilot streams the points and t
 
 **Sessions.** Every `record_start` opens a new session with a new session id chosen by the server, and optionally the spacing in metres (default 0.1). One border can be made of several sessions; the server joins them.
 
-**Points.** The autopilot takes the first point at once, and then one each time it has moved `spacing` from the last one, while its fix is `rtk_fixed` or `rtk_float`. With a worse fix it takes none. Points are numbered from 0 within the session. It publishes them in batches on `autopilot/recording`, at most once per second and at most 50 points per message:
+**Points.** The autopilot takes the first point at once, and then one each time it has moved `spacing` from the last one, while its fix is `rtk_fixed` or `rtk_float`. With a worse fix it takes none. Points are numbered from 0 within the session. It publishes them in batches on `mower/<name>/recording`, at most once per second and at most 50 points per message:
 
 ```json
 { "session": "r-17", "index": 120, "fix": "rtk_fixed", "time": 1794650000.25,
@@ -401,7 +401,7 @@ A path is all the mower knows. What is mown, when, and how far a planned mowing 
 Today the server plans every path. Later the mower is to plan its own path from the zones the server sends, and to send the planned path to the server, where it is shown as a preview before mowing starts. That needs a zone file and a transfer from the mower to the server, which this version does not have; `path_start` stays for paths planned by the server.
 
 1. The server sends `path_start` with the path id, the file's `size` in bytes and its `sha256` (64 lower-case hex characters).
-2. The autopilot acks `accepted`, enters `path` mode with the path id in its state, and downloads the file `<path>.json` over `autopilot/path/…` (§12). It may skip the download when it still holds a file with that hash.
+2. The autopilot acks `accepted`, enters `path` mode with the path id in its state, and downloads the file `<path>.json` over `mower/<name>/path/…` (§12). It may skip the download when it still holds a file with that hash.
 3. It checks the file against `size` and `sha256` from the command and parses it. A mismatch or a file it cannot use ends the command with `bad_path`; a download that does not complete, with `download_failed`.
 4. It drives to the starting point with the blade off, then follows the segments in order. The way to the first point of every segment is driven with the blade off.
 5. The final ack is `done` with `{"points": n}`, where `n` is the number of points in the path, and the mode returns to `idle`.
@@ -450,8 +450,8 @@ Two topic sets use it. In each, the board publishes requests on `req`, and the s
 
 | Topics | Who asks | Files | File name |
 |---|---|---|---|
-| `autopilot/fw/req`, `chunk`, `res` | Autopilot | Signed autopilot images | `<version>.bin` |
-| `autopilot/path/req`, `chunk`, `res` | Autopilot | Path files | `<path>.json` |
+| `mower/<name>/fw/req`, `chunk`, `res` | Autopilot | Signed autopilot images | `<version>.bin` |
+| `mower/<name>/path/req`, `chunk`, `res` | Autopilot | Path files | `<path>.json` |
 
 The server keeps the two sets of files apart: a request on one topic set can only reach that set's files. A file name is 1–128 characters of `[A-Za-z0-9._-]`, never a directory path. A firmware image is at most 32 MiB, a path file 1 MiB.
 
@@ -585,7 +585,7 @@ The modem UART carries about 11.5 KB/s in each direction, the bridge link about 
 
 Telemetry is at most once per second (§7.2). For values that change fast (battery voltage and current, wheel and blade speed, data usage) the user can ask for a short, fast stream of chosen values, for example to watch a chart. It runs beside any mode and changes nothing about how the mower drives. It is never stored on the mower and never sent unless asked for.
 
-The autopilot offers it on `autopilot/cmd` and `autopilot/monitor`, for the values of its catalogue.
+The autopilot offers it on `mower/<name>/cmd` and `mower/<name>/monitor`, for the values of its catalogue.
 
 **Start.** `monitor_start` on the board's `cmd` topic:
 
@@ -596,7 +596,7 @@ The autopilot offers it on `autopilot/cmd` and `autopilot/monitor`, for the valu
 | Field | Rule |
 |---|---|
 | `session` | An id (§4) chosen by the server |
-| `metrics` | One or more metric names from the board's catalogue (§16). A member of a family is named in full (`usage.mqtt.up.autopilot/telemetry`); the family name with `*` is not accepted |
+| `metrics` | One or more metric names from the board's catalogue (§16). A member of a family is named in full (`usage.mqtt.up.telemetry`); the family name with `*` is not accepted |
 | `rate` | Samples per second. It must be one of the `rates` of every metric asked for |
 | `hold` | Seconds the stream runs without being extended; default 10, at most 60 |
 
@@ -640,7 +640,7 @@ State (§7.1), events (§7.3) and recorded border points (§10) are not metrics:
 
 ### 16.1 Catalogue topics
 
-`autopilot/metrics/<part>`, retained, QoS 1. A board publishes its catalogue when the server link comes up (§4.2).
+`mower/<name>/metrics/<part>`, retained, QoS 1. A board publishes its catalogue when the server link comes up (§4.2).
 
 The catalogue is split into parts so that each message fits 4096 bytes; normally one part per group, where a metric's group is its name up to the first dot (`battery`, `drive`, `system`, `usage`). A part name is 1–32 characters of `[a-z0-9_-]`. The part `index` lists the others:
 
@@ -686,7 +686,7 @@ The catalogue is split into parts so that each message fits 4096 bytes; normally
 | `decimals` | no | Digits after the decimal point to show |
 | `values` | for `enum` | The names of the values, in order; the metric's value is an index into this list, from 0 |
 
-**Families.** A name ending in `.*` describes a set of metrics that share everything but the last part, which is only known while running: `usage.mqtt.up.*` covers one counter per MQTT topic (`usage.mqtt.up.autopilot/telemetry`). Only that last part may contain any characters but a dot. A member appears in telemetry once it has data, and the app lists the members it has seen.
+**Families.** A name ending in `.*` describes a set of metrics that share everything but the last part, which is only known while running: `usage.mqtt.up.*` covers one counter per MQTT topic (`usage.mqtt.up.telemetry`). Only that last part may contain any characters but a dot. A member appears in telemetry once it has data, and the app lists the members it has seen.
 
 ### 16.3 Gauges and counters
 
