@@ -10,8 +10,8 @@ This wiki holds the project's knowledge. Work is planned in issues on the **[Bla
 |---|---|---|---|
 | **rmx-server** | [rmx-server-infra](https://github.com/rmx-lt/rmx-server-infra) | Server infrastructure: hardened Ubuntu VPS, Docker Compose, Caddy (HTTPS, secure WebSockets), Mosquitto (MQTT over TLS) | [Server-Infra](Server-Infra) · [Server-Infra-Ansible](Server-Infra-Ansible) |
 | | [rmx-server-app](https://github.com/rmx-lt/rmx-server-app) | Go backend (MQTT ingest, TimescaleDB storage, REST/WebSocket API) and React/TypeScript frontend to monitor and control the mower; today a working rehearsal of the production stack | [Server-App](Server-App) |
-| **rmx-mower** | [rmx-mower-autopilot](https://github.com/rmx-lt/rmx-mower-autopilot) | Mower firmware on the ESP32-P4 board: sensors, motion and blade control, safety | [Mower-Autopilot](Mower-Autopilot) · [Mower-Hardware](Mower-Hardware) |
-| | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) | Comms firmware on the modem board: ESP32 + SIM7600G-H, LTE, MQTT over TLS and HTTPS to the server, link to the P4 | [Mower-Gateway](Mower-Gateway) · [Mower-Gateway-Knowledge](Mower-Gateway-Knowledge) · [Mower-Hardware](Mower-Hardware) |
+| **rmx-mower** | [rmx-mower-autopilot](https://github.com/rmx-lt/rmx-mower-autopilot) | Mower firmware on the ESP32-P4 board: sensors, motion and blade control, safety, and all communications (LTE through the modem bridge, MQTT over TLS, NTRIP, OTA) | [Mower-Autopilot](Mower-Autopilot) · [Mower-Hardware](Mower-Hardware) |
+| | [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway) | Modem bridge firmware on the modem board (ESP32 + SIM7600G-H): it passes the modem to the P4, which runs LTE, MQTT over TLS and the rest of the communications | [Mower-Gateway](Mower-Gateway) · [Mower-Gateway-Knowledge](Mower-Gateway-Knowledge) · [Mower-Hardware](Mower-Hardware) |
 
 What is done, next and planned: the [project board](https://github.com/orgs/rmx-lt/projects/1).
 
@@ -40,7 +40,7 @@ flowchart LR
 - **Client ↔ server:** HTTPS for the REST API and the client app itself, plus secure WebSockets for live updates. Browsers never talk to the MQTT broker directly.
 - **Inside the server:** every service runs in Docker. The database sits on an internal network that only the backend can reach.
 - **Safety lives on the mower.** It stops by itself if the connection or command acknowledgements are lost, and never relies on the server to stop the blades.
-- **Device CA:** per-device client certificates are signed on the owner's PC ([Device-CA](Device-CA)). The broker still uses password logins until the certificate listener is deployed.
+- **Device CA:** per-device client certificates are signed on the owner's PC ([Device-CA](Device-CA)). The mower logs in with its certificate. The app and PC tools use password logins.
 
 ## Public endpoints
 

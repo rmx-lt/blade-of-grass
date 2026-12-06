@@ -16,14 +16,12 @@
 - [Mower-Autopilot](Mower-Autopilot)
 - [Mower-Gateway](Mower-Gateway)
 
-**Gateway (LTE link)**
+**Gateway (modem bridge)**
 - [Knowledge index](Mower-Gateway-Knowledge)
 - [Board hardware](Mower-Gateway-Board-Hardware)
 - [SIM7600 modem](Mower-Gateway-SIM7600)
 - [ESP-IDF environment](Mower-Gateway-ESP-IDF-Environment)
 - [esp_modem + PPP](Mower-Gateway-PPP)
-- [Server contract](Mower-Gateway-Server-Contract)
-- [Plan and decisions](Mower-Gateway-Plan)
 - [Architecture](Mower-Gateway-Architecture)
 - [Tools](Mower-Gateway-Tools)
 - [Sources](Mower-Gateway-Sources)
