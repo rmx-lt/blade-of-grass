@@ -6,9 +6,9 @@ The contract between the mower and the server: MQTT topics and payloads, command
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
-Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)). The autopilot runs all of the communications and holds the mower's one MQTT connection. Its communications part publishes the `gateway/…` topics, so the topic names stay (§1, §3, §6). The board-link relay is replaced by the bridge link (§14). Gone: the gateway's own firmware update (`gateway/fw/…`, `ota` and `restart` on `gateway/cmd`), `autopilot_reset`, the heartbeat and the `link.*` metrics. `gateway/state` reports `bridge` in place of `autopilot_link` (§6.2).
+Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)). The autopilot runs all of the communications and holds the mower's one MQTT connection, and the mower is one device under `mower/<name>/autopilot/…`. The `gateway/…` topics are gone. `autopilot/status` takes the last will, `ntrip_set` and `ntrip_clear` are autopilot commands (§8), and the signal and data-usage metrics are in the autopilot's catalogue (§7.2, §16). §6 now holds only the firmware update. The board-link relay is replaced by the bridge link (§14). Gone: the gateway's firmware update, `restart`, `ping`, `autopilot_reset`, the heartbeat, `autopilot_link`, `ntrip`, `operator` and the `link.*` metrics.
 
-**Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the `gateway/…` side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
+**Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
 ## Contents
 
@@ -17,7 +17,7 @@ Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-
 3. [Topics](#3-topics)
 4. [Common rules](#4-common-rules)
 5. [Commands and acks](#5-commands-and-acks)
-6. [Gateway topics](#6-gateway-topics)
+6. [Firmware update](#6-firmware-update)
 7. [Autopilot state, telemetry and events](#7-autopilot-state-telemetry-and-events)
 8. [Autopilot commands](#8-autopilot-commands)
 9. [Live driving](#9-live-driving)
@@ -35,13 +35,13 @@ Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-
 |---|---|
 | **Server** (rmx-server-app) | Owns maps and planning. Plans every path, keeps the draft border during recording, sends commands, stores telemetry. The only publisher of commands. |
 | **Gateway** (T-SIM7600 board) | The modem bridge: it copies the modem's bytes between the SIM7600G-H modem and the autopilot unchanged, and sets the modem pins and its LED when the autopilot asks (§14). It has no MQTT connection and holds no secrets. |
-| **Autopilot** (ESP32-P4 board) | Everything about the mower: positioning (RTK GNSS), drive motors, blade, battery. It also runs all of the communications: LTE through the gateway's modem (§14), the MQTT connection, the NTRIP client and firmware download, and later a phone link through its C6. Its **communications part** publishes and receives the `gateway/…` topics (§6). It holds no map and goes only where it is told. |
+| **Autopilot** (ESP32-P4 board) | Everything about the mower: positioning (RTK GNSS), drive motors, blade, battery. It also runs all of the communications: LTE through the gateway's modem (§14), the MQTT connection, the NTRIP client and firmware download, and later a phone link through its C6. On MQTT the mower is one device: the autopilot's topics (§3). It holds no map and goes only where it is told. |
 
 Hardware the contract assumes: drive motors with encoders, blade motor(s) with an encoder, battery voltage and current, an RTK GNSS receiver with one antenna. There is no dock and there are no safety sensors, so the contract has no docking and no safety rules beyond the live-driving timeout (§9). The modem's own GNSS is not used.
 
 ## 2. Version
 
-- The version is `major.minor`. Each side reports the version it implements in its retained state message (`protocol`, §6.2 and §7.1). Other messages carry no version.
+- The version is `major.minor`. Each side reports the version it implements in its retained state message (`protocol`, §7.1). Other messages carry no version.
 - A minor version only adds: new topics, new commands, new optional fields. Receivers ignore fields and events they do not know and answer an unknown command with `unknown_cmd`.
 - A major version may change or remove anything. While the major version is 0, a minor version may too.
 - When a board reports a `protocol` the server does not support, the server shows that and sends that board no command except `ota`.
@@ -51,18 +51,12 @@ Hardware the contract assumes: drive motors with encoders, blade motor(s) with a
 
 A device's name is the CN of its client certificate ([Device-CA](Device-CA)): 1–32 characters of `[A-Za-z0-9_-]`. The broker forces the MQTT client id to the name and limits each device to `mower/<name>/#`, plus read access to `mower/status/server`. `status` cannot be a device name, because of that shared topic.
 
-Every device topic names its source: `mower/<name>/gateway/…` or `mower/<name>/autopilot/…`.
+The mower is one device on MQTT, and its topics are `mower/<name>/autopilot/…`. The gateway board has no MQTT connection.
 
 | Topic | Direction | QoS | Retained | Payload | § |
 |---|---|---|---|---|---|
 | `mower/status/server` | server → all | 1 | yes | `online` / `offline` (server's last will) | |
-| `mower/<name>/gateway/status` | up | 1 | yes | `online` / `offline` (last will of the mower's MQTT connection) | 6.1 |
-| `mower/<name>/gateway/state` | up | 1 | yes | JSON | 6.2 |
-| `mower/<name>/gateway/telemetry` | up | 0 | no | JSON | 6.3 |
-| `mower/<name>/gateway/monitor` | up | 0 | no | JSON samples | 15 |
-| `mower/<name>/gateway/metrics/<part>` | up | 1 | yes | JSON catalogue | 16 |
-| `mower/<name>/gateway/cmd` | down | 1 | no | JSON command | 5, 6.4 |
-| `mower/<name>/gateway/cmd/ack` | up | 1 | no | JSON ack | 5 |
+| `mower/<name>/autopilot/status` | up | 1 | yes | `online` / `offline` (the mower's last will) | 7.1 |
 | `mower/<name>/autopilot/state` | up | 1 | yes | JSON | 7.1 |
 | `mower/<name>/autopilot/telemetry` | up | 0 | no | JSON | 7.2 |
 | `mower/<name>/autopilot/event` | up | 1 | no | JSON | 7.3 |
@@ -76,8 +70,6 @@ Every device topic names its source: `mower/<name>/gateway/…` or `mower/<name>
 | `mower/<name>/autopilot/fw/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 12 |
 
 "Up" is device → server, "down" is server → device.
-
-The autopilot holds the mower's one MQTT connection and uses both groups: `gateway/…` for its communications part (§6), `autopilot/…` for the rest. The `gateway/…` names stay from the time when the gateway board ran the communications.
 
 **MQTT connection.** The autopilot and the server connect with a clean session, so nothing published while a side was offline is delivered later. The autopilot's keep-alive is 15 s.
 
@@ -95,7 +87,7 @@ The autopilot holds the mower's one MQTT connection and uses both groups: `gatew
 - **Time** is Unix time in seconds; `time` fields may carry a fraction (`1794650000.25`). `expires_at` is a whole number.
 - The autopilot sets its clock from network time (SNTP) after it connects and keeps it within 0.1 s. The server uses network time too.
 - A message made while the clock is not set yet is still sent, with `time: null`.
-- **`boot`** is a board's boot counter: a whole number that grows by one every time the board starts, kept across restarts. It is not a time. It is in state, telemetry and events. The `gateway/…` messages carry the autopilot's `boot`, because its communications part runs on the autopilot. A new `boot` value tells the server that the board restarted: its counters (§16.3) start again from 0 and its open commands are gone (§5).
+- **`boot`** is a board's boot counter: a whole number that grows by one every time the board starts, kept across restarts. It is not a time. It is in state, telemetry and events. A new `boot` value tells the server that the board restarted: its counters (§16.3) start again from 0 and its open commands are gone (§5).
 
 ### 4.2 Server link
 
@@ -103,7 +95,7 @@ The autopilot acts on whether the server can be reached. It is defined once, her
 
 - The **server link is up** when the autopilot's MQTT connection is up **and** the retained `mower/status/server` says `online`. A server that has crashed while the broker still runs therefore counts as down.
 - The **server link is lost** when it has been down for 10 s without a break. Shorter drops change nothing.
-- When the link comes up (also the first time after a boot), the autopilot publishes both state messages and both metric catalogues again (§6.2, §7.1, §16.1).
+- When the link comes up (also the first time after a boot), the autopilot publishes its state and its metric catalogue again (§7.1, §16.1).
 
 What the autopilot does when the link is lost is in §7.1 and §15 (monitor streams).
 
@@ -115,7 +107,7 @@ Reliable does not mean guaranteed. A reliable message is still lost when the aut
 
 ## 5. Commands and acks
 
-The same envelope is used for `gateway/cmd` and `autopilot/cmd`. Only the server publishes commands.
+Commands go to `autopilot/cmd`. Only the server publishes commands.
 
 ```jsonc
 // command
@@ -146,7 +138,7 @@ Lost acks and repeats:
 
 - A receiver remembers every command id for at least **2 minutes**, with the last ack it sent for it. When the same id arrives again it does not run the command again: it sends that last ack again (`accepted` while the command still runs, the final ack afterwards).
 - When the server gets no ack within 5 s, it sends the command again **with the same id**, up to 3 times. After that the outcome is unknown and the server reads it from the board's state.
-- When a board's `boot` value changes, the server treats every open command of that board as failed. The exception is `ota`, which restarts the board itself: its final ack after the restart settles the command (§6.5).
+- When a board's `boot` value changes, the server treats every open command of that board as failed. The exception is `ota`, which restarts the board itself: its final ack after the restart settles the command (§6).
 - A command without a usable `id` (not an object, or `id` missing or not valid) gets the ack `bad_request` with an empty `id`.
 
 Error codes shared by both receivers:
@@ -157,107 +149,23 @@ Error codes shared by both receivers:
 | `unknown_cmd` | The command name is not known |
 | `expired` | `expires_at` is past |
 | `no_clock` | `expires_at` is set and the clock is not |
-| `busy` | A firmware update is running (§6.5, §8) |
+| `busy` | A firmware update is running (§6, §8) |
 | `wrong_mode` | The command is not allowed in the current mode (autopilot) |
 | `cancelled` | A long-running command was ended by `stop` |
 | `failed` | Anything else; `message` says what |
 
 Commands may define more codes; they are listed with the command.
 
-## 6. Gateway topics
+## 6. Firmware update
 
-The `gateway/…` topics belong to the mower's communications part: LTE, MQTT and the NTRIP client. It runs on the autopilot (§1). The gateway board itself has no MQTT connection.
-
-### 6.1 `gateway/status`
-
-Plain text `online` or `offline`, retained. `online` is published after every connect; `offline` is the last will of the mower's MQTT connection. It says whether the mower is reachable.
-
-### 6.2 `gateway/state`
-
-Retained. Published when the server link comes up (§4.2) and when a field changes.
-
-```json
-{
-  "protocol": "0.2",
-  "boot": 57,
-  "bridge": "up",
-  "bridge_firmware": "1.0.0",
-  "ntrip": "streaming",
-  "operator": "24601",
-  "time": 1794650000
-}
-```
-
-| Field | Type | Values |
-|---|---|---|
-| `protocol` | string | Contract version the communications part implements |
-| `boot` | number | The autopilot's boot counter (§4.1) |
-| `bridge` | string | The bridge link to the gateway board (§14): `up` (a STATUS arrived since the last STARTED) or `down` (no STATUS within 1 s after a STATUS_GET) |
-| `bridge_firmware` | string or null | The gateway board's firmware version from its last STARTED (§14.3); null before the first one |
-| `ntrip` | string | `off` (no settings), `waiting` (no position yet), `connecting`, `streaming`, `error` |
-| `operator` | string or null | Network code of the mobile operator in use; null before registration |
-| `time` | number or null | When the message was made (§4.1) |
-
-The autopilot's own firmware version is in `autopilot/state` (§7.1).
-
-### 6.3 `gateway/telemetry`
-
-The measurements of the communications part: signal, and how much mobile data the mower uses and for what. All of them are metrics from the `gateway/…` catalogue (§16). Besides `metrics`, the message has only `time` and `boot` (§4.1).
-
-```json
-{
-  "time": 1794650000, "boot": 212,
-  "metrics": {
-    "signal.rssi": -71,
-    "usage.total.up": 5210000, "usage.total.down": 9120000,
-    "usage.ntrip.up": 41000, "usage.ntrip.down": 2816000,
-    "usage.mqtt.up.autopilot/telemetry": 1480000,
-    "usage.mqtt.up.autopilot/monitor": 912000,
-    "usage.mqtt.down.autopilot/path/chunk": 187000,
-    "usage.mqtt.down.autopilot/drive": 310000
-  }
-}
-```
-
-Each metric is sent at the period its catalogue entry names (60 s for these metrics).
-
-**Data usage.** Every byte passes through the communications part, so it does the counting:
-
-| Metric | Meaning |
-|---|---|
-| `usage.total.up`, `usage.total.down` | Bytes on the LTE connection, as counted on the network interface. This is what the SIM's allowance is charged for |
-| `usage.ntrip.up`, `usage.ntrip.down` | The caster connection: positions sent, corrections received |
-| `usage.mqtt.up.<topic>`, `usage.mqtt.down.<topic>` | One topic's bytes. The topic is named without `mower/<name>/`; a topic outside the device's own tree keeps its full name (`mower/status/server`). Whole MQTT packets are counted (header, topic and payload) |
-
-- "Up" is mower → network, "down" is network → mower.
-- They are counters (§16.3): bytes since boot, charted as a rate. The per-topic counters are a family (§16.2): a topic appears once it has carried data.
-- `total` is larger than `ntrip` plus the topics: the rest is encryption, connection set-up and keep-alive overhead, which the app shows as "other".
-- Maps and paths are the `autopilot/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics.
-- For a live view finer than a minute, the same counters can be sampled on demand (§15).
-
-### 6.4 Gateway commands
-
-The communications part answers these on `gateway/cmd`:
-
-| `cmd` | Parameters | Result | Notes |
-|---|---|---|---|
-| `ping` | | `{"pong": "<name>"}` | |
-| `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | | Stores the caster settings on the autopilot and reconnects with them at once (§13). Whether they work shows in `gateway/state` (`ntrip`) |
-| `ntrip_clear` | | | Removes them; corrections stop |
-| `monitor_start`, `monitor_stop` | as in §15 | | Fast sampling of the communications values, on demand |
-
-`restart` and `ota` are autopilot commands (§8): the communications part restarts and updates with the autopilot.
-
-### 6.5 Firmware update
-
-`ota` (§8) updates the autopilot's image, which holds the communications part too. The gateway board is not updated over the network: it is flashed over USB.
+`ota` (§8) updates the autopilot's image, communications included. The gateway board is not updated over the network: it is flashed over USB.
 
 1. The autopilot acks `accepted` and downloads the image over `autopilot/fw/…` (§12). `file` defaults to `<version>.bin`.
 2. It stops the motors and the blade, checks the image (its signature, its version against `version`, and `size` when given), then restarts into it. The command id is kept across the restart.
 3. When the new image runs and has reached the server, it confirms itself and sends the final ack `done` with the result `{"version", "previous", "partition"}`.
 4. If the new image does not get that far, the autopilot starts the old image again and sends the final ack `failed` with the error `rolled_back`.
 
-While an update runs, the autopilot answers every other command with `busy`, on both `cmd` topics, except `stop` (which cancels the update before the restart) and `monitor_start` / `monitor_stop`.
+While an update runs, the autopilot answers every other command with `busy`, except `stop` (which cancels the update before the restart) and `monitor_start` / `monitor_stop`.
 
 | `error` | When |
 |---|---|
@@ -274,7 +182,7 @@ While an update runs, the autopilot answers every other command with `busy`, on 
 
 Retained. Published when the server link comes up (§4.2) and when a field changes. It changes on transitions only; progress is in telemetry.
 
-The server treats this message as out of date while `gateway/status` is `offline`.
+`autopilot/status` is plain text `online` or `offline`, retained: `online` is published after every connect, `offline` is the last will. It says whether the mower is reachable. The server treats `autopilot/state` as out of date while `autopilot/status` is `offline`.
 
 ```json
 {
@@ -362,6 +270,20 @@ Every value the autopilot measures or computes, position included, is a metric f
 
 The server needs a few values to draw the map, run paths and fill the app's fixed indicators. It asks for them by **key** (§16.4), and the catalogue says which metric answers each key; the metric names themselves are the board's choice.
 
+**Data usage.** The autopilot counts the mobile data, because every byte passes through its network stack:
+
+| Metric | Meaning |
+|---|---|
+| `usage.total.up`, `usage.total.down` | Bytes on the LTE connection, as counted on the network interface. This is what the SIM's allowance is charged for |
+| `usage.ntrip.up`, `usage.ntrip.down` | The caster connection: positions sent, corrections received |
+| `usage.mqtt.up.<topic>`, `usage.mqtt.down.<topic>` | One topic's bytes. The topic is named without `mower/<name>/`; a topic outside the device's own tree keeps its full name (`mower/status/server`). Whole MQTT packets are counted (header, topic and payload) |
+
+- "Up" is mower → network, "down" is network → mower.
+- They are counters (§16.3): bytes since boot, charted as a rate. The per-topic counters are a family (§16.2): a topic appears once it has carried data.
+- `total` is larger than `ntrip` plus the topics: the rest is encryption, connection set-up and keep-alive overhead, which the app shows as "other".
+- Maps and paths are the `autopilot/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics.
+- These counters and `signal.rssi` are sent every 60 s. For a live view finer than a minute, the counters can be sampled on demand (§15).
+
 ### 7.3 `autopilot/event`
 
 Things that happen without a command. Command results are acks, not events.
@@ -405,8 +327,10 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 | `clear_fault` | | `fault` | `idle` | | §7.1, Faults |
 | `monitor_start` | `session`, `metrics`, `rate`, optional `hold` | any | unchanged | | §15 |
 | `monitor_stop` | optional `session` | any | unchanged | | §15 |
-| `ota` | `version` (string), optional `file` (string), optional `size` (number, bytes) | `idle` | `idle` | yes | Firmware update over `autopilot/fw/…`, §6.5. Result `{"version", "previous", "partition"}` |
+| `ota` | `version` (string), optional `file` (string), optional `size` (number, bytes) | `idle` | `idle` | yes | Firmware update over `autopilot/fw/…`, §6. Result `{"version", "previous", "partition"}` |
 | `restart` | | `idle`, `fault` | | | Acks, then restarts |
+| `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and reconnects with them at once (§13) |
+| `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
 
 - A path carries no speed. How fast the autopilot drives is its own decision, below the speed limits (§7.1), which `speed_limit` changes at any time.
 - A path that ends by itself gets the final ack `done`; one ended by `stop` gets `cancelled`; one ended by a fault gets the fault code.
@@ -589,12 +513,12 @@ The answer is one binary MQTT payload: a 64-byte header, then the chunk's bytes.
 
 ## 13. Corrections (NTRIP)
 
-The RTK receiver needs a correction stream from an NTRIP caster. The NTRIP client is part of the communications part on the autopilot, with its own TCP connection to the caster over LTE. Corrections do not pass through MQTT or the server, so positioning keeps working while the server is down.
+The RTK receiver needs a correction stream from an NTRIP caster. The NTRIP client runs on the autopilot, with its own TCP connection to the caster over LTE. Corrections do not pass through MQTT or the server, so positioning keeps working while the server is down.
 
-- **Settings** (host, port, mount point, user, password) are stored on the autopilot and set with the command `ntrip_set` on `gateway/cmd` (§6.4). They survive restarts, so the server sends them once per mower and again when they change. The password is never reported back.
-- **Position to the caster:** the client sends the receiver's GGA sentence to the caster every 10 s. A network caster such as LitPOS needs it to keep sending corrections. A GGA sentence without a position does not count: the client stays in `waiting` until the first one with a position.
+- **Settings** (host, port, mount point, user, password) are stored on the autopilot and set with the autopilot command `ntrip_set` (§8). They survive restarts, so the server sends them once per mower and again when they change. The password is never reported back.
+- **Position to the caster:** the client sends the receiver's GGA sentence to the caster every 10 s. A network caster such as LitPOS needs it to keep sending corrections. A GGA sentence without a position does not count: the client does not connect until the first one with a position.
 - **Corrections to the receiver:** the client passes the caster's bytes to the receiver unchanged.
-- **Reporting:** the client's state is in `gateway/state` (`ntrip`); the result is in autopilot telemetry (`gnss.fix`, `gnss.correction_age`).
+- **Reporting:** the result is in telemetry (`gnss.fix`, `gnss.correction_age`).
 
 ## 14. Bridge link (UART)
 
@@ -630,7 +554,7 @@ The first byte of the payload is the message type. The rest is its body. Numbers
 
 | Type | Name | Direction | Body |
 |---|---|---|---|
-| `0x01` | STARTED | gateway → autopilot | The gateway firmware version, ASCII (for example `1.0.0`) |
+| `0x01` | STARTED | gateway → autopilot | Empty |
 | `0x02` | STATUS_GET | autopilot → gateway | Empty |
 | `0x03` | STATUS | gateway → autopilot | One byte of levels: bit 0 STATUS (input from the modem), bit 1 PWRKEY, bit 2 FLIGHT, bit 3 DTR, bit 4 LED |
 | `0x04` | PIN_SET | autopilot → gateway | Pin (1 byte: `1` PWRKEY, `2` FLIGHT, `3` DTR), level (1 byte: `0` low, `1` high) |
@@ -659,9 +583,9 @@ The modem UART carries about 11.5 KB/s in each direction, the bridge link about 
 
 ## 15. Monitor
 
-Telemetry is at most once per second from the autopilot (§7.2) and mostly once per minute from the communications part (§6.3). For values that change fast (battery voltage and current, wheel and blade speed, data usage) the user can ask for a short, fast stream of chosen values, for example to watch a chart. It runs beside any mode and changes nothing about how the mower drives. It is never stored on the mower and never sent unless asked for.
+Telemetry is at most once per second (§7.2). For values that change fast (battery voltage and current, wheel and blade speed, data usage) the user can ask for a short, fast stream of chosen values, for example to watch a chart. It runs beside any mode and changes nothing about how the mower drives. It is never stored on the mower and never sent unless asked for.
 
-Both topic groups offer it, each for its own values, with the same commands and the same message: the autopilot on `autopilot/cmd` and `autopilot/monitor`, the communications part on `gateway/cmd` and `gateway/monitor`. The two are independent, each with its own streams and budget.
+The autopilot offers it on `autopilot/cmd` and `autopilot/monitor`, for the values of its catalogue.
 
 **Start.** `monitor_start` on the board's `cmd` topic:
 
@@ -676,7 +600,7 @@ Both topic groups offer it, each for its own values, with the same commands and 
 | `rate` | Samples per second. It must be one of the `rates` of every metric asked for |
 | `hold` | Seconds the stream runs without being extended; default 10, at most 60 |
 
-Any number of streams run side by side, each with its own session, metrics, rate and hold. The only limit is the total: the sum of `metrics × rate` over all running streams may not exceed the board's **budget**: 400 values per second on `autopilot/…` and 100 on `gateway/…`. Every `monitor_start` ack reports it in its `result`, on success and on failure, so the app can show what is left. From the autopilot:
+Any number of streams run side by side, each with its own session, metrics, rate and hold. The only limit is the total: the sum of `metrics × rate` over all running streams may not exceed the board's **budget**: 400 values per second. Every `monitor_start` ack reports it in its `result`, on success and on failure, so the app can show what is left. From the autopilot:
 
 ```json
 { "id": "c-91b0", "cmd": "monitor_start", "ok": true, "state": "done", "result": { "budget": 400, "used": 200 }, "time": 1794650012.01 }
@@ -708,15 +632,15 @@ The budgets exist because of bandwidth: 400 values per second are about 3 KB/s, 
 
 ## 16. Metrics
 
-What a board measures is not fixed by this page. Each board publishes a **catalogue** of its metrics; telemetry (§6.3, §7.2) and monitor streams (§15) carry values by the names in it. The server stores every metric as a time series by name, and the app builds its charts, units, ranges and warning colours from the catalogue. A new metric is a firmware change only.
+What a board measures is not fixed by this page. Each board publishes a **catalogue** of its metrics; telemetry (§7.2) and monitor streams (§15) carry values by the names in it. The server stores every metric as a time series by name, and the app builds its charts, units, ranges and warning colours from the catalogue. A new metric is a firmware change only.
 
 Every measured or computed value is a metric, and every metric is in the catalogue. What the server itself depends on is a short list of **keys** (§16.4): the server's side of the interface. A catalogue entry may name the key its metric answers. A metric without a key is only stored and shown.
 
-State (§6.2, §7.1), events (§7.3) and recorded border points (§10) are not metrics: they are not measurements over time but facts, so they keep their own reliable messages (§4.3).
+State (§7.1), events (§7.3) and recorded border points (§10) are not metrics: they are not measurements over time but facts, so they keep their own reliable messages (§4.3).
 
 ### 16.1 Catalogue topics
 
-`gateway/metrics/<part>` and `autopilot/metrics/<part>`, retained, QoS 1. A board publishes its catalogue when the server link comes up (§4.2).
+`autopilot/metrics/<part>`, retained, QoS 1. A board publishes its catalogue when the server link comes up (§4.2).
 
 The catalogue is split into parts so that each message fits 4096 bytes; normally one part per group, where a metric's group is its name up to the first dot (`battery`, `drive`, `system`, `usage`). A part name is 1–32 characters of `[a-z0-9_-]`. The part `index` lists the others:
 
@@ -762,7 +686,7 @@ The catalogue is split into parts so that each message fits 4096 bytes; normally
 | `decimals` | no | Digits after the decimal point to show |
 | `values` | for `enum` | The names of the values, in order; the metric's value is an index into this list, from 0 |
 
-**Families.** A name ending in `.*` describes a set of metrics that share everything but the last part, which is only known while running: the communications part's `usage.mqtt.up.*` covers one counter per MQTT topic (`usage.mqtt.up.autopilot/telemetry`). Only that last part may contain any characters but a dot. A member appears in telemetry once it has data, and the app lists the members it has seen.
+**Families.** A name ending in `.*` describes a set of metrics that share everything but the last part, which is only known while running: `usage.mqtt.up.*` covers one counter per MQTT topic (`usage.mqtt.up.autopilot/telemetry`). Only that last part may contain any characters but a dot. A member appears in telemetry once it has data, and the app lists the members it has seen.
 
 ### 16.3 Gauges and counters
 
@@ -788,7 +712,7 @@ The list of values the server and the app use by themselves. It is the interface
 
 Rules:
 
-- A key is linked by exactly one metric of the mower, in either catalogue.
+- A key is linked by exactly one metric of the catalogue.
 - The metric has the key's type and unit; the server converts nothing. For an enum key, the metric's `values` are the key's values in the same order.
 - Metrics whose keys belong together (`position.lat`, `position.lon`, `position.heading`, `gnss.fix`; `path.point`, `path.points`) have the same period and come from the same measurement.
 - The server reads the links from the catalogues it uses (§16.1). A key that no metric links, or that more than one links, counts as not linked: the app reports it, and what depends on it is not shown.
@@ -820,10 +744,10 @@ For orientation: the published catalogues are what counts, and the server never 
 | Autopilot | `blade.rpm` | | number | rpm | gauge | 1 | 10, 20, 50, 100 | yes |
 | Autopilot | `system.psram.free` | | number | B | gauge | 10 | 10 | yes |
 | Autopilot | `system.psram.pct` | | number | % | gauge | 10 | 10 | yes |
-| `gateway` | `signal.rssi` | `signal.strength` | number | dBm | gauge | 60 | | yes |
-| `gateway` | `usage.total.up`, `usage.total.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
-| `gateway` | `usage.ntrip.up`, `usage.ntrip.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
-| `gateway` | `usage.mqtt.up.*`, `usage.mqtt.down.*` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
+| Autopilot | `signal.rssi` | `signal.strength` | number | dBm | gauge | 60 | | yes |
+| Autopilot | `usage.total.up`, `usage.total.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
+| Autopilot | `usage.ntrip.up`, `usage.ntrip.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
+| Autopilot | `usage.mqtt.up.*`, `usage.mqtt.down.*` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
 | Autopilot | `system.cpu`, `system.core0`, `system.core1` | | number | % | gauge | 10 | 1 | yes |
 | Autopilot | `system.memory.free`, `system.memory.min_free`, `system.memory.largest` | | number | B | gauge | 10 | 10 | yes |
 | Autopilot | `system.memory.pct` | | number | % | gauge | 10 | 10 | yes |
@@ -831,5 +755,5 @@ For orientation: the published catalogues are what counts, and the server never 
 | Autopilot | `system.temperature` | | number | °C | gauge | 10 | 10 | yes |
 
 - Processor load is read at most once per second on the autopilot: reading it briefly stops the task scheduler, which the board that drives the motors should not do often.
-- `signal.rssi` offers no fast rates: the modem answers a signal query only while its data connection is paused for 2 to 3 seconds, so the communications part reads it once a minute.
+- `signal.rssi` offers no fast rates: the modem answers a signal query only while its data connection is paused for 2 to 3 seconds, so the autopilot reads it once a minute.
 - The autopilot has no disk. Their storage is flash: the settings area (`system.nvs.pct`) today, and one more metric per file system if a board gets one.
