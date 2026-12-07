@@ -53,5 +53,32 @@
         }
       ]
     }
+  ],
+  "rmx-mower-gateway": [
+    {
+      "name": "rmx: CI",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "include": ["refs/heads/development", "refs/heads/production"],
+          "exclude": []
+        }
+      },
+      "bypass_actors": [],
+      "rules": [
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "required_status_checks": [
+              {"context": "architecture", "integration_id": 15368},
+              {"context": "gateway", "integration_id": 15368},
+              {"context": "host-tests", "integration_id": 15368}
+            ]
+          }
+        }
+      ]
+    }
   ]
 }

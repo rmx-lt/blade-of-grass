@@ -67,11 +67,11 @@ class DesiredTest(unittest.TestCase):
 
 
 class PlanTest(unittest.TestCase):
-    def want(self, repo="rmx-mower-gateway"):
+    def want(self, repo="rmx-mower-autopilot"):
         return apply.desired(repo, SHARED, CI)
 
     def test_empty_creates_two(self):
-        p = apply.plan("rmx-mower-gateway", [], self.want())
+        p = apply.plan("rmx-mower-autopilot", [], self.want())
         self.assertEqual([a for a, *_ in p], ["create", "create"])
 
     def test_empty_creates_three_with_ci(self):
@@ -79,18 +79,18 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([a for a, *_ in p], ["create"] * 3)
 
     def test_in_sync_even_if_reordered(self):
-        self.assertEqual(apply.plan("rmx-mower-gateway", synced("rmx-mower-gateway"), self.want()), [])
+        self.assertEqual(apply.plan("rmx-mower-autopilot", synced("rmx-mower-autopilot"), self.want()), [])
 
     def test_changed_check_is_one_update(self):
-        cur = synced("rmx-mower-gateway")
+        cur = synced("rmx-mower-autopilot")
         cur[1]["rules"][0]["parameters"]["required_status_checks"][0]["context"] = "old"
-        p = apply.plan("rmx-mower-gateway", cur, self.want())
+        p = apply.plan("rmx-mower-autopilot", cur, self.want())
         self.assertEqual([(a, n) for a, n, *_ in p], [("update", "rmx: wiki-check")])
 
     def test_deletes_last(self):
         old = [{"id": 9, "name": "stable branches", "rules": [], "conditions": {}},
                {"id": 8, "name": "main", "rules": [], "conditions": {}}]
-        p = apply.plan("rmx-mower-gateway", old, self.want())
+        p = apply.plan("rmx-mower-autopilot", old, self.want())
         self.assertEqual([a for a, *_ in p], ["create", "create", "delete", "delete"])
         self.assertTrue(all(b is None for a, _, b, _ in p if a == "delete"))
 
@@ -98,7 +98,7 @@ class PlanTest(unittest.TestCase):
         cur = [as_github(self.want()[0], 1),
                {"id": 9, "name": "old", "rules": [], "conditions": {}}]
         cur[0]["enforcement"] = "disabled"
-        p = apply.plan("rmx-mower-gateway", cur, self.want())
+        p = apply.plan("rmx-mower-autopilot", cur, self.want())
         self.assertEqual([a for a, *_ in p], ["update", "create", "delete"])
 
 
@@ -196,8 +196,8 @@ class MainTest(unittest.TestCase):
         self.assertEqual((rc, out.strip()), (0, "blade-of-grass: in sync"))
 
     def test_wiki_change_reported(self):
-        gh = FakeGh(["rmx-mower-gateway"], {"rmx-mower-gateway": synced("rmx-mower-gateway")},
-                    wiki={"rmx-mower-gateway": True})
+        gh = FakeGh(["rmx-mower-autopilot"], {"rmx-mower-autopilot": synced("rmx-mower-autopilot")},
+                    wiki={"rmx-mower-autopilot": True})
         rc, out, _ = self.run_main(gh)
         self.assertEqual(rc, 2)
         self.assertIn("has_wiki", out)
@@ -212,15 +212,15 @@ class MainTest(unittest.TestCase):
 
     def test_apply_creates_before_deletes(self):
         old = {"id": 9, "name": "main", "rules": [], "conditions": {}}
-        gh = FakeGh(["rmx-mower-gateway"], {"rmx-mower-gateway": [old]})
+        gh = FakeGh(["rmx-mower-autopilot"], {"rmx-mower-autopilot": [old]})
         rc, _, _ = self.run_main(gh, ["--apply"])
         self.assertEqual(rc, 0)
         verbs = [c[c.index("-X") + 1] for c in gh.calls if "-X" in c]
         self.assertEqual(verbs, ["POST", "POST", "DELETE"])
 
     def test_apply_sets_wiki(self):
-        gh = FakeGh(["rmx-mower-gateway"], {"rmx-mower-gateway": synced("rmx-mower-gateway")},
-                    wiki={"rmx-mower-gateway": True})
+        gh = FakeGh(["rmx-mower-autopilot"], {"rmx-mower-autopilot": synced("rmx-mower-autopilot")},
+                    wiki={"rmx-mower-autopilot": True})
         self.run_main(gh, ["--apply"])
         edits = [c for c in gh.calls if c[:2] == ["repo", "edit"]]
         self.assertEqual(len(edits), 1)
