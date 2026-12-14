@@ -524,7 +524,7 @@ The RTK receiver needs a correction stream from an NTRIP caster. The NTRIP clien
 
 The gateway board is a modem bridge. It carries the serial line of the SIM7600G-H modem to the autopilot unchanged. When the autopilot asks, it sets the modem pins and the LED. The autopilot runs esp_modem, CMUX, PPP and everything above them. For the autopilot, the modem is as if on its own UART. The gateway does not read the modem bytes, holds no secrets and has no MQTT connection.
 
-The link is one UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS. Gateway GPIO23 (UART2 TX) goes to autopilot GPIO33, gateway GPIO19 (UART2 RX) comes from autopilot GPIO32. The wiring is in [Mower-Hardware](Mower-Hardware). The design of the gateway is in `.esp-architecture/` of [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway). **Not verified on hardware yet.**
+The link is one UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS. Gateway GPIO23 (UART2 TX) goes to autopilot GPIO33, gateway GPIO19 (UART2 RX) comes from autopilot GPIO32. The wiring is in [Mower-Hardware](Mower-Hardware). The design of the gateway is in `.espstack/architecture/` of [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway). **Not verified on hardware yet.**
 
 ### 14.1 Frames
 
