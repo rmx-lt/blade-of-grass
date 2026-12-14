@@ -10,7 +10,7 @@ How documentation is written and kept in every repo of the project. This page is
 | Tasks and open questions | Issues, on the [Blade of Grass project](https://github.com/orgs/rmx-lt/projects/1) |
 | Purpose, wiki link, quickstart commands, license | `README.md` |
 | Instructions for agents only, plus a link to this page | `CLAUDE.md` |
-| ESP facts reusable beyond this project (boards, chips, ESP-IDF, lessons) | The `esp-knowledge` hub |
+| Hardware facts true in any project (boards, chips, modules), linked as `https://github.com/jRmx0/esp-knowledge/blob/main/<file>.md#<section-anchor>`, never copied | The [esp-knowledge](https://github.com/jRmx0/esp-knowledge) hub |
 | Pointer from code to a page | Code comment `wiki <Page> §N` |
 
 ## 2. Current state only
