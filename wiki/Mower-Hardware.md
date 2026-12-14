@@ -25,6 +25,14 @@ One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two c
 
 Not verified on hardware yet. Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
 
+## Why a modem bridge
+
+The first design (2026-10-22) kept LTE and MQTT on the T-SIM7600 and relayed messages to the P4. It was dropped on 2026-12-06: two firmwares that both talk MQTT, a relay protocol with its own acks and queues, and an identity on the modem board cost more than they gave.
+
+- One firmware owns the network, the identity and the updates. The modem board holds no secrets.
+- The modem board's firmware is small: no lwIP, TLS, MQTT or OTA.
+- A network stack belongs on the board that owns the product logic; a modem board stays a byte pipe.
+
 ## Why not the other options
 
 - **SDIO / ESP-Hosted:** the classic ESP32's SDIO slave pins are fixed (2, 4, 12, 13, 14, 15); on the T-SIM7600 GPIO4 is PWRKEY and GPIO12 the LED. The P4's SDIO is already used by its C6.
@@ -38,4 +46,4 @@ Not verified on hardware yet. Each board is flashed over its own USB port; the P
 
 ## More
 
-Board pinouts and the full lesson are in the private ESP knowledge hub (`jRmx0/esp-knowledge`, local `C:\Repos\esp-knowledge`): `boards/t-sim7600.md`, `boards/jc-esp32p4-m3-dev.md`, `lessons/2026-10-22-modem-to-p4-link.md`. Board facts that are reusable beyond this project go there; mower-specific decisions go here.
+Board pinouts are in the public ESP knowledge hub: [T-SIM7600](https://github.com/jRmx0/esp-knowledge/blob/main/boards/t-sim7600.md#lilygo-t-sim7600-esp32--sim7600g-h) and [JC-ESP32P4-M3-DEV](https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#guition-jc-esp32p4-m3-dev-esp32-p4--esp32-c6). Board facts that are true in any project go there; mower-specific decisions go here.
