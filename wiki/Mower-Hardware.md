@@ -1,6 +1,6 @@
 # Mower hardware
 
-How the mower's electronics split into boards. **Status: design only, not built.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
+How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at low power on the mower (2026-12-16). The bridge link is not verified on hardware yet.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
 
 ## Two boards
 
@@ -24,6 +24,67 @@ One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two c
 | GND | | GND |
 
 Not verified on hardware yet. Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
+
+## Motor and sensor wiring
+
+The P4 reaches everything on the motor side through one I2C bus, one cut-off line (OE) and one analog input. All grounds are common.
+
+| From | To | Level |
+|---|---|---|
+| P4 GPIO1 (JP1 pin 7) | I2C hub SDA | 3.3 V |
+| P4 GPIO2 (JP1 pin 9) | I2C hub SCL | 3.3 V |
+| P4 GPIO3 (JP1 pin 11) | PWM board OE, with 2.2 kΩ from OE to the 3.3 V rail | 3.3 V logic |
+| P4 GPIO20 (JP1 pin 17) | Battery voltage sensor S | battery voltage / 5.01 |
+| P4 GND (JP1) | Common GND | 0 V |
+| 5 V rail | P4 JP1 pin 2 or 4 | 5 V (measured 4.5 V on 2026-12-15) |
+| 3.3 V rail, from its own converter and not from the P4 | VCC of the I2C hub, the PWM board and the three motor drivers | 3.3 V (measured 3.33 V on 2026-12-15) |
+| 12 V battery | Motor supply of the three motor drivers | 12 V |
+
+The battery is a TAB Mower U1-32 (lead-acid, 32 Ah). The voltage sensor is a resistor divider: 2.53 V at 12.68 V, measured on 2026-12-15. At 14.8 V it gives about 2.95 V. The current sensor is not connected ([rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41)).
+
+**On the bench, never connect USB and the 5 V rail to the P4 at the same time.** Nothing separates the two supplies on the board, so they drive the same net ([hub, 5 V power path](https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#5-v-power-path)). Remove the wire to JP1 pin 2 or 4 before you connect USB.
+
+### I2C hub channels
+
+The hub is a TCA9548A at [address 0x70](https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset).
+
+| Hub channel | Part | Address |
+|---|---|---|
+| 1 | PWM board, PCA9685 | 0x40 |
+| 5 | Blade encoder, AS5600 | [0x36](https://github.com/jRmx0/esp-knowledge/blob/main/modules/as5600.md#address) |
+| 6 | Left wheel encoder, AS5600 | 0x36 |
+| 7 | Right wheel encoder, AS5600 | 0x36 |
+
+### PWM channels
+
+Each motor has one IBT-2 driver with two PWM inputs, one for each direction. Use only one of the two at a time.
+
+| PWM channel | Motor | Direction | Encoder count |
+|---|---|---|---|
+| 0 | Right wheel | forward | 7 counts down |
+| 1 | Left wheel | forward | 6 counts up |
+| 2 | Right wheel | backward | 7 counts up |
+| 3 | Left wheel | backward | 6 counts down |
+| 4 | Blade | clockwise, seen from above | 5 counts down |
+| 5 | Blade | counterclockwise, seen from above | 5 counts up |
+
+The blade cuts in both directions. R_EN and L_EN of every driver are hard-wired on, so the firmware cannot switch a driver off. When OE is high, both PWM inputs are low and the motor [brakes](https://github.com/jRmx0/esp-knowledge/blob/main/modules/ibt-2.md#enable-pins-and-stop-modes), it does not coast.
+
+### Verified on the mower
+
+Checked on 2026-12-16 with bench programs, at 15 % duty, with the wheels off the ground:
+
+- **I2C scan:** the hub, the PWM board and the three encoders answer on the channels above. The PWM board also answers at 0x70.
+- **Motors:** each motor turns in both directions, on the channels above.
+- **OE:** the left wheel stopped while the P4 was held in reset.
+
+The encoder magnets are not good yet: the wheel encoders report a weak magnet and the blade encoder reports none, so the blade angle is not reliable ([rmx-mower-autopilot#31](https://github.com/rmx-lt/rmx-mower-autopilot/issues/31)). The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#33](https://github.com/rmx-lt/rmx-mower-autopilot/issues/33)).
+
+### Why this wiring
+
+- **3.3 V logic supply:** the P4 drives 3.3 V signals, which are not a safe high for parts that run from 5 V. Levels: [PWM board](https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#supply-and-input-levels), [I2C hub](https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#vcc-sets-the-levels), [motor driver](https://github.com/jRmx0/esp-knowledge/blob/main/modules/ibt-2.md#inputs-go-through-a-74hc244).
+- **OE line with a pull-up:** the PWM board [keeps its last output](https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#outputs-at-power-on-and-when-the-master-stops) when the P4 stops, so the motors would keep running. The pull-up switches the outputs off whenever the P4 does not hold OE low.
+- **ALLCALL off:** after power-on, the PWM board also answers at [0x70](https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#allcall-address-0x70), the address of the hub. The firmware must switch this off each time the PWM board powers on.
 
 ## Why a modem bridge
 
