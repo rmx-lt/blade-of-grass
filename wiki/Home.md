@@ -60,7 +60,8 @@ The frame is the deployment on the VPS. Each component in it is one Docker conta
 |---|---|---|
 | `https://rmx.lt` | HTTPS | Website |
 | `https://app.rmx.lt` | HTTPS, WSS | rmx-server: client app, its API and live updates |
-| `mqtt.rmx.lt:8883` | MQTT over TLS | Mower connections (login required) |
+| `mqtt.rmx.lt:8884` | MQTT over TLS | Mowers, login with the device certificate |
+| `mqtt.rmx.lt:8883` | MQTT over TLS | PC tools, login with a password |
 
 ## Local layout
 
