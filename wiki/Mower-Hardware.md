@@ -36,7 +36,7 @@ The P4 reaches everything on the motor side through one I2C bus, one cut-off lin
 | P4 GPIO3 (JP1 pin 11) | PWM board OE, with 2.2 kΩ from OE to the 3.3 V rail | 3.3 V logic |
 | P4 GPIO20 (JP1 pin 17) | Battery voltage sensor S | battery voltage / 5.01 |
 | P4 GND (JP1) | Common GND | 0 V |
-| 5 V rail | P4 JP1 pin 2 or 4 | 5 V (measured 4.5 V on 2026-12-15) |
+| 5 V rail | P4 JP1 pin 2 or 4 | 5 V (only 4.5 V measured on 2026-12-15: [rmx-mower-autopilot#36](https://github.com/rmx-lt/rmx-mower-autopilot/issues/36)) |
 | 3.3 V rail, from its own converter and not from the P4 | VCC of the I2C hub, the PWM board and the three motor drivers | 3.3 V (measured 3.33 V on 2026-12-15) |
 | 12 V battery | Motor supply of the three motor drivers | 12 V |
 
@@ -72,13 +72,14 @@ The blade cuts in both directions. R_EN and L_EN of every driver are hard-wired 
 
 ### Verified on the mower
 
-Checked on 2026-12-16 with bench programs, at 15 % duty, with the wheels off the ground:
+Checked on 2026-12-16 with bench programs, at up to 25 % duty, with the wheels off the ground and the blade removed:
 
 - **I2C scan:** the hub, the PWM board and the three encoders answer on the channels above. The PWM board also answers at 0x70.
 - **Motors:** each motor turns in both directions, on the channels above.
-- **OE:** the left wheel stopped while the P4 was held in reset.
+- **OE:** the left wheel, running at 15 % duty, stopped while the P4 was held in reset.
+- **Encoders:** no read errors in steps from 10 to 25 % duty, in both directions. With the shaft still, the angle stays within 0.1° (wheels) and about 1° (blade). The angle error within a turn is at most about 1.5°, measured at 20 and 25 % duty.
 
-The encoder magnets are not good yet: the wheel encoders report a weak magnet and the blade encoder reports none, so the blade angle is not reliable ([rmx-mower-autopilot#31](https://github.com/rmx-lt/rmx-mower-autopilot/issues/31)). The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#33](https://github.com/rmx-lt/rmx-mower-autopilot/issues/33)).
+The wheel encoders report a weak magnet and the blade encoder reports none, but all three measure correctly up to 25 % duty. The blade angle is usable, so the firmware must not treat the "no magnet" flag of the blade encoder as a failure until the magnets are adjusted ([rmx-mower-autopilot#36](https://github.com/rmx-lt/rmx-mower-autopilot/issues/36)). The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#33](https://github.com/rmx-lt/rmx-mower-autopilot/issues/33)).
 
 ### Why this wiring
 
