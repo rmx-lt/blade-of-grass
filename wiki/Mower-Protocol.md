@@ -831,7 +831,7 @@ The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `cl
 ### 17.4 Who is in control
 
 - The mower opens a new connection without a gap of 0.5 s in the setpoints of the one that is open.
-- One client uses the link at a time. A new connection closes the older one, so a phone that lost its connection can come back at once. The closed client counts as lost (§17.5).
+- One client uses the link at a time. A new connection closes the older one, so a phone that lost its connection can come back at once. The closed client counts as lost (§17.5). Before the mower closes the older connection, it sends that client a WebSocket close frame with the code 4001 and the reason `replaced`. A client that gets this code does not connect again by itself, because two open screens would close each other for ever.
 - The side whose command took the mower out of `idle` controls it until the mode is `idle` or `fault` again. The state field `control` says which side that is.
 - `stop` works from both sides in every mode, whoever is in control. `clear_fault` and `speed_limit` also work from both sides. `cert` does not depend on who is in control.
 - Any other command from the side that is not in control fails with `not_in_control`, and its setpoints are ignored.
