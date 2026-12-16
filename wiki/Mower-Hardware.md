@@ -79,14 +79,13 @@ Checked on 2026-12-16 with bench programs, at up to 25 % duty, with the wheels o
 - **OE:** the left wheel, running at 15 % duty, stopped while the P4 was held in reset.
 - **Encoders:** no read errors in steps from 10 to 25 % duty, in both directions. With the shaft still, the angle stays within 0.1° (wheels) and about 1° (blade). The angle error within a turn is at most about 1.5°, measured at 20 and 25 % duty.
 
-The wheel encoders report a weak magnet and the blade encoder reports none, but all three measure correctly, also at full speed: no read errors at up to 140 turns per second. Decision (2026-12-16): the magnets stay as they are. So the firmware must not treat the magnet flags of any encoder as a failure. The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44)).
+The wheel encoders report a weak magnet and the blade encoder reports none, but all three measure correctly, also at full speed: no read errors at up to 140 turns per second. Decision (2026-12-16): the magnets stay as they are. So the firmware must not treat the magnet flags of any encoder as a failure. The battery reading of the P4 is not compared with a multimeter yet.
 
 ### Drive train
 
 | Part | Value |
 |---|---|
-| Wheel motors | Two Bosch 0 390 241 509 (Audi 8E1 955 119), 12 V front wiper motors with a worm gear |
-| Gear ratio | 66 encoder turns for one wheel turn. Checked over 116 wheel turns on the right wheel |
+| Wheel motors | Two [Bosch 0 390 241 509](https://github.com/jRmx0/esp-knowledge/blob/main/modules/bosch-0390241509.md#gear-ratio), 12 V front wiper motors. The encoders are on the motor shafts, before the gear |
 | Wheel diameter | 0.30 m |
 | Distance between the tire centers | 0.37 m |
 | Blade motor | 24 V type on 12 V, no gear: one encoder turn is one blade turn |
@@ -108,7 +107,7 @@ Measured on 2026-12-16 with the autopilot firmware, with the mower lifted. So th
 - **Battery:** 12.7 V at rest, 11.75 V with both wheels at 100 %, and 12.5 V with the blade alone. The lowest value of all tests was 11.34 V.
 - **Long run:** both wheels ran for 60 s at 100 % without a fault. Motors, drivers and wires did not get too hot.
 
-Values under load: [rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44).
+Use these values as rough estimates.
 
 ### Why this wiring
 
