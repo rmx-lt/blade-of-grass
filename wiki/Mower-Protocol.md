@@ -2,13 +2,15 @@
 
 The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
 
-**Contract version: 0.3.**
+**Contract version: 0.4.**
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
 Changed on 2026-12-06, version 0.2: the gateway board is a modem bridge ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)). The autopilot runs all of the communications and holds the mower's one MQTT connection, and the mower is one device under `mower/<name>/…`, with no `mower/<name>/` level in its topics. The `gateway/…` topics are gone. `mower/<name>/status` takes the last will, `ntrip_set` and `ntrip_clear` are autopilot commands (§8), and the signal and data-usage metrics are in the autopilot's catalogue (§7.2, §16). §6 now holds only the firmware update. The board-link relay is replaced by the bridge link (§14). Gone: the gateway's firmware update, `restart`, `ping`, `autopilot_reset`, the heartbeat, `autopilot_link`, `ntrip`, `operator` and the `link.*` metrics.
 
 Changed on 2026-12-16, version 0.3: a phone or a laptop can control the mower over the mower's own Wi-Fi, without the server ([blade-of-grass#114](https://github.com/rmx-lt/blade-of-grass/issues/114)). §17 defines that direct link. New for it: the state field `control` (§7.1) and the error `not_in_control` (§5). The messages between the mower and the server did not change otherwise.
+
+Changed on 2026-12-16, version 0.4: the app at `https://app.rmx.lt` controls the mower over the mower's Wi-Fi ([blade-of-grass#119](https://github.com/rmx-lt/blade-of-grass/issues/119)). The direct link is encrypted, has a public name and accepts only the origin of the app (§17.1, §17.2). The mower serves no page. The command `blade` needs an `rpm` when it starts the blade, and the mower holds that speed (§7.1, §8). New are the command `cert` and the state field `cert_until` (§7.1, §17.6).
 
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
@@ -190,7 +192,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 
 ```json
 {
-  "protocol": "0.3",
+  "protocol": "0.4",
   "boot": 57,
   "firmware": "0.1.0",
   "previous": null,
@@ -202,6 +204,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
   "recording": null,
   "fault": null,
   "speed_limit": { "max": 1.0, "transit": 0.8, "edge": 0.3, "fill": 0.5, "manual": 0.8 },
+  "cert_until": 1802426000,
   "time": 1794650000.00
 }
 ```
@@ -221,6 +224,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 | `recording` | string or null | The session id in `recording` mode |
 | `fault` | object or null | `{"code", "message"}` in `fault` mode |
 | `speed_limit` | object | The speed limits in m/s: `max`, `transit`, `edge`, `fill`, `manual` (see Speed limits below) |
+| `cert_until` | number or null | When the stored certificate of the direct link ends (§17.6), a whole number in Unix time. Null while none is stored |
 
 | `mode` | Meaning |
 |---|---|
@@ -233,6 +237,8 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 Which command is allowed in which mode, and where it leads, is one table in §8.
 
 **Blade.** The blade runs only after an explicit instruction: the `blade` command in `manual` and `recording`, or a path whose type says so: the segment types `edge` and `fill` run the blade, `transit` does not (§11). It switches off on every mode change, on `stop`, whenever a path is paused, on a live-driving timeout (§9) and when the server link is lost. While the direct link controls the mower, the loss of the server link changes nothing (§17.5). When a paused path continues (by `resume`, or by itself after a pause for the fix), the blade returns to what the path says at that place: the type of the segment in a path file, the command's `type` in `follow`. In every other case it never switches on again by itself.
+
+**Blade speed.** The autopilot holds the speed that the command `blade` selected. Under load it adds power, up to 100 %. When 100 % is not enough, the blade runs as fast as it can: that is not a fault. The speed changes with a ramp, also at the start. On a path the firmware selects the speed. `blade_stall` is for a blade that gets power and does not turn. In telemetry, `blade.on` says that the blade is switched on, and `blade.rpm` is the measured speed.
 
 **Speed limits.** The autopilot keeps five limits in m/s and reports them in `speed_limit`: `transit`, `edge` and `fill` for path segments of that type (also in `follow`), `manual` for live driving and recording (§9), and `max` for everything. The speed it drives at is its own decision, never above the limit for what it is doing and never above `max`. A limit of 0 means no limit: a type with 0 is limited by `max` alone, and with `max` at 0 as well the mower may use its full power. The command `speed_limit` (§8) changes any of them at any time, also while a path runs, and the change applies at once. The contract sets no ceiling: these are development controls, and the server may set any value of 0 or above. The limits are kept across restarts; a board that was never told uses its firmware's defaults.
 
@@ -322,7 +328,8 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 | `stop` | | any | `idle`; `fault` stays `fault` | | Motors and blade off. Ends a running path, recording or update |
 | `manual_start` | | `idle` | `manual` | | |
 | `manual_stop` | | `manual` | `idle` | | |
-| `blade` | `on` (bool) | `manual`, `recording` | unchanged | | §7.1, Blade |
+| `blade` | `on` (bool), `rpm` (number) | `manual`, `recording` | unchanged | | `on: true` needs `rpm`, the speed to hold, from 0 to 3000 (§7.1, Blade speed). With `on: true` while the blade runs, the speed changes and the blade does not stop. At `rpm` 0 the blade is switched on and stands still. A missing `rpm`, or one that is not a number from 0 to 3000, fails with `bad_request` and changes nothing. `on: false` ignores `rpm`. Fails with `failed` while no valid setpoints arrive (§9) |
+| `cert` | `part`, `parts` (numbers), `data` (string) | `idle`, `fault` | unchanged | | Gives the mower a new certificate for the direct link. Only on that link: on MQTT it fails with `unknown_cmd`. §17.6 |
 | `speed_limit` | `limits` (object) | any | unchanged | | Sets one or more speed limits (§7.1). `limits` has one or more of `max`, `transit`, `edge`, `fill`, `manual` with a number in m/s (0 for no limit), or `null` for the firmware's default; limits not named stay as they are. Applied together and at once. An unknown name or a value that is not allowed fails with `bad_request` and changes nothing. Result: the `speed_limit` object as it now is |
 | `follow` | `points`, optional `reverse` (bool), `type` (string) | `idle`, `manual` | `path`, then back to the mode it came from | yes | Drives through 1–100 points in order; one point is "go to". `reverse: true` drives backwards without turning round. `type` is a segment type (§11) and is `transit` unless given; an unknown type fails with `bad_request`. Error: `no_fix` |
 | `record_start` | `session`, optional `spacing` (number, metres) | `idle`, `manual` | `recording` | | §10 |
@@ -361,6 +368,7 @@ The server publishes setpoints on `mower/<name>/drive` about 10 times per second
 - Setpoints are applied only in `manual` and `recording`; elsewhere they are ignored.
 - The autopilot forgets the last applied `seq` each time it enters `manual` or `recording` and after a timeout, so the next setpoint is applied whatever its `seq`. The server may start counting anywhere.
 - **Timeout:** with no valid setpoint for **0.5 s** the autopilot stops the motors and the blade, stays in its mode, and publishes the event `drive_timeout` once for that stop. The next valid setpoint moves it again.
+- The blade runs only while valid setpoints arrive. While the user does not steer and the blade runs, the sender keeps sending setpoints with `v` and `w` at 0.
 - The autopilot clamps `v` and `w` to its limits.
 
 The direct link uses the same commands and setpoints (§17).
@@ -766,7 +774,7 @@ For orientation: the published catalogues are what counts, and the server never 
 
 ## 17. Direct link (Wi-Fi)
 
-A phone or a laptop joins the mower's own Wi-Fi network and drives the mower. The server and the internet are not needed. The autopilot runs the access point through the C6 on its board.
+A phone or a laptop joins the mower's own Wi-Fi network, and the app at `https://app.rmx.lt` drives the mower over it. The commands and the data do not pass through the server. The autopilot runs the access point through the C6 on its board.
 
 ### 17.1 Network and address
 
@@ -775,18 +783,22 @@ A phone or a laptop joins the mower's own Wi-Fi network and drives the mower. Th
 | Network name | `mower-<name>` (§3), or `mower` while the board has no name |
 | Security | WPA2 or WPA3 with a password. An open network is not allowed |
 | Address of the mower | `192.168.4.1`. The mower gives the client its address (DHCP) |
-| Link | WebSocket, `ws://192.168.4.1/link`, not encrypted above the Wi-Fi |
+| Link | WebSocket over TLS, `wss://<mower>.direct.rmx.lt/link`, port 443. `<mower>` is the name of the mower (§3), for example `mower-01` |
 
-**How the app reaches the mower.** A page from an `https://` address is not a safe base for this link. Chrome opens an unencrypted connection from such a page to a private address only after the user gives the local network permission, and no equal rule was found for Safari. The phone can also be without internet on the mower's Wi-Fi. For this reason the mower itself serves the driving page at `http://192.168.4.1/`. A page from that address can open the link in every browser, and it needs no internet and no certificate. The laptop script opens the link directly.
+**The name.** The public DNS name `<mower>.direct.rmx.lt` points to `192.168.4.1`. Every mower has the same address, because each one has its own network. The server keeps the name and its public certificate ([Server-Infra](Server-Infra)). A page from an `https://` address can open only an encrypted link, so the certificate must be one that the browser trusts.
 
-The driving page is not part of this version. Until it exists, the address `/` answers 404.
+**The internet stays.** The address offer of the mower (DHCP) has no router. The phone then keeps its mobile internet while it is on the network of the mower, and loads the app from there.
+
+**DNS on the mower.** The mower answers DNS questions on its address, for a laptop without internet. It answers its own name, which is the name in the stored certificate, with `192.168.4.1`. It refuses every other name (`REFUSED`), so that the client asks another server.
+
+**No page.** The mower serves no page. Every address other than `/link` answers 404. There is no unencrypted link.
 
 ### 17.2 Access
 
 - Each mower has its own Wi-Fi password of 12 to 63 characters, stored on the mower. It is never in a repository, a log or a message of this contract.
-- A mower without a stored password does not start the access point.
+- A mower without a stored password does not start the access point. A mower without a stored certificate does not open the link, and gets its first one over USB.
 - The link has no login of its own: who knows the password can drive the mower and start the blade.
-- A browser names the page that opens a WebSocket in the header `Origin`. The mower refuses the link with status 403 when `Origin` is present and is not `http://192.168.4.1`. This keeps other web pages on the same phone away from the mower.
+- A browser names the page that opens a WebSocket in the header `Origin`. The mower refuses the link with status 403 when `Origin` is present and is not `https://app.rmx.lt`. This keeps other web pages on the same phone away from the mower. A client without `Origin`, such as a script, is accepted.
 
 ### 17.3 Messages
 
@@ -814,13 +826,14 @@ The objects are the ones of those sections. These points differ on the link:
 - The field `time` of a setpoint is optional, and the mower does not check its age: the clocks of the phone and the mower are not the same. TCP delivers late setpoints in order, so the newest one is applied last. The client does not send a new setpoint while an earlier one still waits in its own send buffer.
 - A frame that is not an object of this form, or has an unknown `type`, is ignored.
 
-The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit`. Every other command fails with `unknown_cmd`.
+The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. Every other command fails with `unknown_cmd`.
 
 ### 17.4 Who is in control
 
+- The mower opens a new connection without a gap of 0.5 s in the setpoints of the one that is open.
 - One client uses the link at a time. A new connection closes the older one, so a phone that lost its connection can come back at once. The closed client counts as lost (§17.5).
 - The side whose command took the mower out of `idle` controls it until the mode is `idle` or `fault` again. The state field `control` says which side that is.
-- `stop` works from both sides in every mode, whoever is in control. `clear_fault` and `speed_limit` also work from both sides.
+- `stop` works from both sides in every mode, whoever is in control. `clear_fault` and `speed_limit` also work from both sides. `cert` does not depend on who is in control.
 - Any other command from the side that is not in control fails with `not_in_control`, and its setpoints are ignored.
 - To take over, a side sends `stop` and then `manual_start`.
 
@@ -830,3 +843,33 @@ The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `cl
 - **Link is lost:** the WebSocket closes, or the mower receives nothing from the client for 5 s. The mower sends a WebSocket ping every second, and browsers answer it by themselves. When the link is lost while it controls the mower, the motors and the blade stop and the mode becomes `idle`.
 - **Server link is lost (§4.2) while the direct link controls the mower:** nothing changes. The rules of §7.1 for a lost server link apply only while the server is in control.
 - **Direct link is lost while the server controls the mower:** nothing changes.
+
+### 17.6 Certificate of the link
+
+The server renews the certificate of the mower, and the mower cannot reach the server for it. The app brings it: it compares `cert_until` with the end date of the certificate on the server, and sends the one from the server when that one ends later.
+
+The new certificate is one text in PEM format: the private key first, then the certificate of the mower, then the intermediate certificates. The text has at most 8192 bytes. It goes to the mower in parts, because a message holds at most 4096 bytes (§17.3):
+
+```json
+{ "id": "p-31", "cmd": "cert", "part": 1, "parts": 2, "data": "-----BEGIN PRIVATE KEY-----\n…" }
+```
+
+| Parameter | Rule |
+|---|---|
+| `part` | Number of this part, from 1 to `parts` |
+| `parts` | Number of parts, from 1 to 8. The same in each part |
+| `data` | The text of this part, 1 to 2048 characters of ASCII. The parts together, in order, are the PEM text |
+
+- The client sends a part after the ack `done` of the part before. The result of a part that is not the last is `{"part": <number>}`.
+- Part 1 starts again from the beginning. A part out of order fails with `bad_request`, and the mower drops the parts that it has. It also drops them when the link closes.
+- After the last part the mower checks the text: it can read the key and the certificates, the key fits the certificate, and the certificate is for the name of the stored one. Only then it replaces the stored certificate. The result of the last part is `{"cert_until": <end date>}`, and the mower sends its state again.
+- If a check fails, the command fails with `bad_cert`, and the stored certificate stays.
+- The mower has no clock without the internet, so it does not compare dates. The client sends only a certificate that ends later than `cert_until`.
+- The new certificate is used from the next connection. The open link stays open, and the mower does not restart.
+- The private key is never in a log, an event, an ack or an error message. The client does not store it.
+
+| `error` | When |
+|---|---|
+| `bad_cert` | The text is not a usable certificate and key for this mower. `message` says which check failed |
+
+**First certificate.** A command over USB stores the same text, also for a mower whose certificate ended. It takes any name under `direct.rmx.lt`, and that name is then the name of the mower on the link.
