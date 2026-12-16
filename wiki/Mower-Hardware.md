@@ -1,6 +1,6 @@
 # Mower hardware
 
-How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at low power on the mower (2026-12-16). The bridge link is not verified on hardware yet.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
+How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at full power on the mower, without load (2026-12-16). The bridge link is not verified on hardware yet.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
 
 ## Two boards
 
@@ -79,7 +79,36 @@ Checked on 2026-12-16 with bench programs, at up to 25 % duty, with the wheels o
 - **OE:** the left wheel, running at 15 % duty, stopped while the P4 was held in reset.
 - **Encoders:** no read errors in steps from 10 to 25 % duty, in both directions. With the shaft still, the angle stays within 0.1° (wheels) and about 1° (blade). The angle error within a turn is at most about 1.5°, measured at 20 and 25 % duty.
 
-The wheel encoders report a weak magnet and the blade encoder reports none, but all three measure correctly up to 25 % duty. Decision (2026-12-16): the magnets stay as they are. So the firmware must not treat the magnet flags of any encoder as a failure. The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#33](https://github.com/rmx-lt/rmx-mower-autopilot/issues/33)).
+The wheel encoders report a weak magnet and the blade encoder reports none, but all three measure correctly, also at full speed: no read errors at up to 140 turns per second. Decision (2026-12-16): the magnets stay as they are. So the firmware must not treat the magnet flags of any encoder as a failure. The battery reading of the P4 is not compared with a multimeter yet ([rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44)).
+
+### Drive train
+
+| Part | Value |
+|---|---|
+| Wheel motors | Two Bosch 0 390 241 509 (Audi 8E1 955 119), 12 V front wiper motors with a worm gear |
+| Gear ratio | 66 encoder turns for one wheel turn. Checked over 116 wheel turns on the right wheel |
+| Wheel diameter | 0.30 m |
+| Distance between the tire centers | 0.37 m |
+| Blade motor | 24 V type on 12 V, no gear: one encoder turn is one blade turn |
+
+### What the mower can do without load
+
+Measured on 2026-12-16 with the autopilot firmware, with the mower lifted. So these values are without load, and the speeds come from the encoders. How to repeat the tests: [Mower-Autopilot](Mower-Autopilot#run-a-test).
+
+| At 100 % duty | Encoder turns per second | Wheel RPM | Speed |
+|---|---|---|---|
+| Left wheel forward | 98 | 89 | 1.40 m/s |
+| Right wheel forward | 140 | 127 | 2.00 m/s |
+| Left wheel backward | 120 | 109 | 1.72 m/s |
+| Right wheel backward | 107 | 98 | 1.53 m/s |
+
+- **Top speed straight ahead:** 1.40 m/s, because the left wheel limits it. Each wheel motor is faster in one direction, so equal duty does not drive straight. With the speed control, both wheels hold the target within 2 %.
+- **Blade:** 3290 RPM alone, and 3070 RPM while both wheels run at 100 %. Both directions are equal. It needs 1.7 s to 90 % of its speed, and 2.2 s to stop.
+- **Start and stop of the wheels:** with a ramp of 150 % duty per second, 0.7 to 1.1 s to 90 % of the speed, and about 0.8 s to stop.
+- **Battery:** 12.7 V at rest, 11.75 V with both wheels at 100 %, and 12.5 V with the blade alone. The lowest value of all tests was 11.34 V.
+- **Long run:** both wheels ran for 60 s at 100 % without a fault. Motors, drivers and wires did not get too hot.
+
+Values under load: [rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44).
 
 ### Why this wiring
 
