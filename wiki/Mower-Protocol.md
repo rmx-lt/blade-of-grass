@@ -12,6 +12,8 @@ Changed on 2026-12-16, version 0.3: a phone or a laptop can control the mower ov
 
 Changed on 2026-12-16, version 0.4: the app at `https://app.rmx.lt` controls the mower over the mower's Wi-Fi ([blade-of-grass#119](https://github.com/rmx-lt/blade-of-grass/issues/119)). The direct link is encrypted, has a public name and accepts only the origin of the app (§17.1, §17.2). The mower serves no page. The command `blade` needs an `rpm` when it starts the blade, and the mower holds that speed (§7.1, §8). New are the command `cert` and the state field `cert_until` (§7.1, §17.6).
 
+Changed on 2026-12-17 within version 0.4: the battery never blocks the mower ([blade-of-grass#123](https://github.com/rmx-lt/blade-of-grass/issues/123)). The fault `battery_low` and the event `battery_low` are gone (§7.1, §7.3). `battery.v` and `battery.pct` stay.
+
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
 ## Contents
@@ -254,7 +256,7 @@ Which command is allowed in which mode, and where it leads, is one table in §8.
 - In `recording` it stops recording and goes to `manual`, as after `record_stop`, and publishes the event `recording_stopped` (§10).
 - In `manual`, live driving has already stopped by its own timeout (§9).
 
-**Faults.** The autopilot enters `fault` from any mode when it detects one of these: `motor_stall`, `blade_stall`, `battery_low` (below its critical level), `internal`. It publishes the event `fault`, and a long-running command that was running gets the fault code as its final error. `clear_fault` returns to `idle`; while the cause is still there it fails with the fault code and the mode stays `fault`.
+**Faults.** The autopilot enters `fault` from any mode when it detects one of these: `motor_stall`, `blade_stall`, `internal`. The battery is never a reason for a fault or for a refused command: its voltage and level are information for the user. The autopilot publishes the event `fault`, and a long-running command that was running gets the fault code as its final error. `clear_fault` returns to `idle`; while the cause is still there it fails with the fault code and the mode stays `fault`.
 
 ### 7.2 `mower/<name>/telemetry`
 
@@ -317,7 +319,6 @@ Every event has `time`, `boot` and `seq`. `seq` counts the events since boot, fr
 | `path_paused` | `reason` (string: `link` or `fix`) | The autopilot paused a path by itself (§7.1) |
 | `path_resumed` | `reason` (string: `fix`) | The autopilot continued a path by itself |
 | `recording_stopped` | `reason` (string: `link`), `session` (string), `index` (number) | Recording ended because the server link was lost; `index` is the number of points taken, as in the result of `record_stop` |
-| `battery_low` | `v` (number) | The battery fell below the autopilot's warning level. The `battery_low` fault follows at a lower, critical level |
 
 ## 8. Autopilot commands
 
