@@ -2,7 +2,8 @@
 # org project Blade of Grass (https://github.com/orgs/rmx-lt/projects/1). The
 # project's own auto-add workflow covers only one repo on our plan, so every
 # repo calls this from its add-to-project.yml.
-# Status, Priority and Area are still set by hand. Needs the org secret
+# Board fields (Status, Area) and the org issue fields (Priority, Effort) are
+# still set by hand. Needs the org secret
 # PROJECT_PAT (token with Projects read/write on rmx-lt).
 # rmx-lt/blade-of-grass#8, rmx-lt/blade-of-grass#30, rmx-lt/blade-of-grass#74
 name: reusable-add-to-project
