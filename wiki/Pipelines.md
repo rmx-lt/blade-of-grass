@@ -24,6 +24,7 @@ All triggers are on the `development` branch unless stated.
 |---|---|---|
 | `add-to-project` | an issue is opened, reopened or transferred | adds it to the [project board](https://github.com/orgs/rmx-lt/projects/1) (the board's own auto-add covers one repo on our plan); fields are set by hand |
 | `wiki-check` | a PR to `development` is opened, edited or pushed | checks the PR body rules of [Wiki-Policy](Wiki-Policy) §4–5 (`Wiki:`, `Depends on:`) and that the PR closes at least one issue, all of them open |
+| `plan-check` | an issue is closed as completed (by hand, in the web UI or by a PR merge) | reopens it when its body still has unticked plan steps (`- [ ]` outside code blocks), with a comment that lists them. Tick the done steps, write a dropped step as `- [x] ~~step~~ (dropped: reason)`, then close the issue again |
 
 ### Component repos (rmx-server-app, rmx-server-infra, rmx-mower-autopilot, rmx-mower-gateway)
 
@@ -55,8 +56,8 @@ Only the trigger files above. Firmware is built and flashed on the PC, not in Ac
 
 | Workflow | Runs when | Does |
 |---|---|---|
-| `add-to-project`, `wiki-check` | as for every repo | call the reusable workflows next to them; `wiki-check` runs the checker from the PR itself, so a change to it is tested by its own PR |
-| `reusable-add-to-project`, `reusable-wiki-check`, `reusable-wiki-dispatch` | only when called | the shared workflows (§1) |
+| `add-to-project`, `plan-check`, `wiki-check` | as for every repo | call the reusable workflows next to them; `wiki-check` runs the checker from the PR itself, so a change to it is tested by its own PR |
+| `reusable-add-to-project`, `reusable-plan-check`, `reusable-wiki-check`, `reusable-wiki-dispatch` | only when called | the shared workflows (§1) |
 | `wiki-publish` | PRs that touch `wiki/` or `tools/wiki/` (build only); pushes to `development` and `production`; weekly; by hand; the `wiki-publish` dispatch | builds the GitHub wiki from every repo's `wiki/`; only a `development` run publishes |
 | `drift-scan` | weekly; by hand | §6 |
 
