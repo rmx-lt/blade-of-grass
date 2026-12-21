@@ -14,7 +14,7 @@ Changed on 2026-12-16, version 0.4: the app at `https://app.rmx.lt` controls the
 
 Changed on 2026-12-17 within version 0.4: the battery never blocks the mower ([blade-of-grass#123](https://github.com/rmx-lt/blade-of-grass/issues/123)). The fault `battery_low` and the event `battery_low` are gone (§7.1, §7.3). `battery.v` and `battery.pct` stay.
 
-Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The new command `geometry` returns the mower's shape, antenna and blades (§8, Geometry). A position of the mower is the middle of its drive axle, not the antenna (§4).
+Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The new command `geometry` returns the mower's shape, wheels, antenna and blades (§8, Geometry). A position of the mower is the middle of its drive axle, not the antenna (§4).
 
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
@@ -358,23 +358,27 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 **Geometry.** The command `geometry` has no parameters. Its result describes the mower in its own frame, in metres. The origin is the reference point (§4). x points forward and y points left.
 
 ```json
-{ "outline": [[0.45, 0.28], [0.45, -0.28], [-0.35, -0.28], [-0.35, 0.28]],
-  "antenna": [0.10, 0.00],
-  "blades": [{ "centre": [0.20, 0.00], "diameter": 0.40 }],
-  "cut_width": 0.40 }
+{ "outline": [[-0.15, 0.1375], [-0.15, -0.1375], [0.205, -0.1375], [0.2675, -0.2], [0.3675, -0.2],
+               [0.43, -0.1375], [0.43, 0.1375], [0.3675, 0.2], [0.2675, 0.2], [0.205, 0.1375]],
+  "wheels": { "track_width": 0.375, "diameter": 0.30, "width": 0.05 },
+  "antenna": [0.18, 0.00],
+  "blades": [{ "centre": [0.18, 0.00], "diameter": 0.22 }],
+  "cut_width": 0.22 }
 ```
 
 | Field | Meaning |
 |---|---|
 | `outline` | The body seen from above: 3 to 32 points `[x, y]` in order around the body |
+| `wheels` | The two drive wheels: `track_width` (between the wheel centres), `diameter` and `width`. The wheels sit on the drive axle at y = ±`track_width`/2 |
 | `antenna` | The centre of the GNSS antenna, `[x, y]` |
 | `blades` | One or more blades: `centre` `[x, y]` and `diameter` |
 | `cut_width` | The width of the strip that the blades cut together |
 
-- The values are constants of the firmware. They change only with a firmware update, and no command sets them.
+- The values are constants of the firmware. They change only with a firmware update, and no command sets them. The firmware drives with the same values.
 - The server asks for the geometry in two cases. It holds no geometry from this mower, or the `firmware` in the state (§7.1) is not the firmware that its geometry came from. A lost answer is asked for again at the next state.
 - A mower that answers `unknown_cmd` gets default values on the server. The user can edit them in the app. Values from the mower cannot be edited.
-- The server uses `cut_width` and the blades to plan paths, and the outline to draw the mower to scale.
+- The server uses `cut_width` and the blades to plan paths, and the outline to draw the mower to scale. The app uses `track_width` to turn a joystick into a setpoint (§9).
+- The example holds the values of the mower ([Mower-Hardware](Mower-Hardware#geometry)).
 
 ## 9. Live driving
 
