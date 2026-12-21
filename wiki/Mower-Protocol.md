@@ -2,7 +2,7 @@
 
 The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
 
-**Contract version: 0.4.**
+**Contract version: 0.5.**
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
@@ -13,6 +13,8 @@ Changed on 2026-12-16, version 0.3: a phone or a laptop can control the mower ov
 Changed on 2026-12-16, version 0.4: the app at `https://app.rmx.lt` controls the mower over the mower's Wi-Fi ([blade-of-grass#119](https://github.com/rmx-lt/blade-of-grass/issues/119)). The direct link is encrypted, has a public name and accepts only the origin of the app (§17.1, §17.2). The mower serves no page. The command `blade` needs an `rpm` when it starts the blade, and the mower holds that speed (§7.1, §8). New are the command `cert` and the state field `cert_until` (§7.1, §17.6).
 
 Changed on 2026-12-17 within version 0.4: the battery never blocks the mower ([blade-of-grass#123](https://github.com/rmx-lt/blade-of-grass/issues/123)). The fault `battery_low` and the event `battery_low` are gone (§7.1, §7.3). `battery.v` and `battery.pct` stay.
+
+Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The new state field `dimensions` holds the mower's size (§7.1). A reported position is the centre of the mower's body, not the antenna (§4).
 
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
@@ -85,6 +87,7 @@ The mower is one device on MQTT, and its topics are `mower/<name>/…`. The gate
 - JSON payloads on MQTT are one UTF-8 object, at most **4096 bytes**. Unknown fields are ignored. The limit is for messages, not for files (§11, §12).
 - An **id** (command id, session, path, request id) is 1–64 characters of `[A-Za-z0-9_-]`.
 - **Position** is latitude and longitude in degrees with 8 decimals, as the RTK receiver reports them (with LitPOS corrections that is the ETRS89 frame, a few decimetres from the WGS84 of satellite imagery). A point is the array `[lat, lon]`. Each side converts to metres internally; no local coordinate system is shared.
+- **The mower's position** is the centre of its body (§7.1, Dimensions). This applies to every position the mower sends or follows: telemetry, recorded border points and path points. The mower corrects for the place of its antenna itself. The contract does not carry the antenna's place.
 - **Units:** metres, seconds, m/s, rad/s, volts, amperes, watts. Headings are degrees clockwise from true north, 0–360.
 - Only the status, state and metric catalogue topics are retained.
 - **The mower supplies finished values.** Anything computed from measurements (battery level, power) is computed on the mower and sent; the server stores and shows what it gets and holds no formulas or constants about the mower's hardware. Which values a board measures, their units, ranges and warning levels come from the board's own catalogue (§16), not from this page.
@@ -194,7 +197,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 
 ```json
 {
-  "protocol": "0.4",
+  "protocol": "0.5",
   "boot": 57,
   "firmware": "0.1.0",
   "previous": null,
@@ -207,6 +210,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
   "fault": null,
   "speed_limit": { "max": 1.0, "transit": 0.8, "edge": 0.3, "fill": 0.5, "manual": 0.8 },
   "cert_until": 1802426000,
+  "dimensions": { "cut_width": 0.40, "length": 0.80, "width": 0.55 },
   "time": 1794650000.00
 }
 ```
@@ -227,6 +231,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 | `fault` | object or null | `{"code", "message"}` in `fault` mode |
 | `speed_limit` | object | The speed limits in m/s: `max`, `transit`, `edge`, `fill`, `manual` (see Speed limits below) |
 | `cert_until` | number or null | When the stored certificate of the direct link ends (§17.6), a whole number in Unix time. Null while none is stored |
+| `dimensions` | object | The mower's size in metres: `cut_width`, `length`, `width` (see Dimensions below) |
 
 | `mode` | Meaning |
 |---|---|
@@ -243,6 +248,18 @@ Which command is allowed in which mode, and where it leads, is one table in §8.
 **Blade speed.** The autopilot holds the speed that the command `blade` selected. Under load it adds power, up to 100 %. When 100 % is not enough, the blade runs as fast as it can: that is not a fault. The speed changes with a ramp, also at the start. On a path the firmware selects the speed. `blade_stall` is for a blade that gets power and does not turn. In telemetry, `blade.on` says that the blade is switched on, and `blade.rpm` is the measured speed.
 
 **Speed limits.** The autopilot keeps five limits in m/s and reports them in `speed_limit`: `transit`, `edge` and `fill` for path segments of that type (also in `follow`), `manual` for live driving and recording (§9), and `max` for everything. The speed it drives at is its own decision, never above the limit for what it is doing and never above `max`. A limit of 0 means no limit: a type with 0 is limited by `max` alone, and with `max` at 0 as well the mower may use its full power. The command `speed_limit` (§8) changes any of them at any time, also while a path runs, and the change applies at once. The contract sets no ceiling: these are development controls, and the server may set any value of 0 or above. The limits are kept across restarts; a board that was never told uses its firmware's defaults.
+
+**Dimensions.** The mower owns its dimensions and reports them in `dimensions`, in metres:
+
+| Field | Meaning |
+|---|---|
+| `cut_width` | The width of the strip that the blade cuts |
+| `length` | The length of the body, along the direction of driving |
+| `width` | The width of the body, across the direction of driving |
+
+- Seen from above, the body is a rectangle with its centre at the mower's position (§4). The cut is centred on the same point.
+- The values are constants of the firmware. No command changes them. A new body or blade needs a firmware update.
+- The server uses `cut_width` for the headland of a planned path and the body to draw the mower to scale. A mower that reports no `dimensions` (version 0.4 or older) is drawn without scale, and the server plans no headland for it.
 
 **Fix.** Following a path needs a fixed RTK solution (`rtk_fixed`):
 
