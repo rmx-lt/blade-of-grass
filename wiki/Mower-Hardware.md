@@ -87,8 +87,22 @@ The wheel encoders report a weak magnet and the blade encoder reports none, but 
 |---|---|
 | Wheel motors | Two [Bosch 0 390 241 509](https://github.com/jRmx0/esp-knowledge/blob/main/modules/bosch-0390241509.md#gear-ratio), 12 V front wiper motors. The encoders are on the motor shafts, before the gear |
 | Wheel diameter | 0.30 m |
-| Distance between the tire centers | 0.37 m |
+| Distance between the tire centers | 0.375 m (see Geometry) |
 | Blade motor | 24 V type on 12 V, no gear: one encoder turn is one blade turn |
+
+### Geometry
+
+The owner drew these values in a sketch on 2026-12-21 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The firmware holds them as constants and reports them with the command `geometry` ([Mower-Protocol §8](Mower-Protocol#8-autopilot-commands)). The origin is the middle of the drive axle. x points forward and y points left. Values are in millimetres.
+
+| Part | Value |
+|---|---|
+| Body | 275 wide, 580 long, from x = −150 to x = 430 |
+| Front section | 400 wide (y = ±200), from x = 267.5 to 367.5, joined to the body with 45° chamfers |
+| Drive wheels | Diameter 300, width 50, centres at y = ±187.5 (track width 375) |
+| Blade | Diameter 220, centre at x = 180, y = 0. The cutting width is 220 |
+| GNSS antenna | Above the blade centre: x = 180, y = 0 |
+
+The track width was 0.37 m before, measured by hand. The sketch value 0.375 m replaces it.
 
 ### What the mower can do without load
 

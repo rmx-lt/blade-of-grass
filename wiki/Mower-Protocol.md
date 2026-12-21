@@ -2,7 +2,7 @@
 
 The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
 
-**Contract version: 0.4.**
+**Contract version: 0.5.**
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
@@ -13,6 +13,8 @@ Changed on 2026-12-16, version 0.3: a phone or a laptop can control the mower ov
 Changed on 2026-12-16, version 0.4: the app at `https://app.rmx.lt` controls the mower over the mower's Wi-Fi ([blade-of-grass#119](https://github.com/rmx-lt/blade-of-grass/issues/119)). The direct link is encrypted, has a public name and accepts only the origin of the app (§17.1, §17.2). The mower serves no page. The command `blade` needs an `rpm` when it starts the blade, and the mower holds that speed (§7.1, §8). New are the command `cert` and the state field `cert_until` (§7.1, §17.6).
 
 Changed on 2026-12-17 within version 0.4: the battery never blocks the mower ([blade-of-grass#123](https://github.com/rmx-lt/blade-of-grass/issues/123)). The fault `battery_low` and the event `battery_low` are gone (§7.1, §7.3). `battery.v` and `battery.pct` stay.
+
+Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The new command `geometry` returns the mower's shape, wheels, antenna and blades (§8, Geometry). A position of the mower is the middle of its drive axle, not the antenna (§4).
 
 **Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
 
@@ -85,6 +87,7 @@ The mower is one device on MQTT, and its topics are `mower/<name>/…`. The gate
 - JSON payloads on MQTT are one UTF-8 object, at most **4096 bytes**. Unknown fields are ignored. The limit is for messages, not for files (§11, §12).
 - An **id** (command id, session, path, request id) is 1–64 characters of `[A-Za-z0-9_-]`.
 - **Position** is latitude and longitude in degrees with 8 decimals, as the RTK receiver reports them (with LitPOS corrections that is the ETRS89 frame, a few decimetres from the WGS84 of satellite imagery). A point is the array `[lat, lon]`. Each side converts to metres internally; no local coordinate system is shared.
+- **The mower's position** is its reference point: the middle of the drive axle, on the ground. The mower turns about this point. Every position the mower sends or follows is this point: telemetry, recorded border points and path points. The mower corrects for the place of its antenna itself.
 - **Units:** metres, seconds, m/s, rad/s, volts, amperes, watts. Headings are degrees clockwise from true north, 0–360.
 - Only the status, state and metric catalogue topics are retained.
 - **The mower supplies finished values.** Anything computed from measurements (battery level, power) is computed on the mower and sent; the server stores and shows what it gets and holds no formulas or constants about the mower's hardware. Which values a board measures, their units, ranges and warning levels come from the board's own catalogue (§16), not from this page.
@@ -194,7 +197,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 
 ```json
 {
-  "protocol": "0.4",
+  "protocol": "0.5",
   "boot": 57,
   "firmware": "0.1.0",
   "previous": null,
@@ -345,11 +348,37 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 | `restart` | | `idle`, `fault` | | | Acks, then restarts |
 | `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and reconnects with them at once (§13) |
 | `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
+| `geometry` | | any | unchanged | | Result: the mower's geometry (Geometry below) |
 
 - A path carries no speed. How fast the autopilot drives is its own decision, below the speed limits (§7.1), which `speed_limit` changes at any time.
 - A path that ends by itself gets the final ack `done`; one ended by `stop` gets `cancelled`; one ended by a fault gets the fault code.
 - `follow` and `path_start` both make the autopilot follow a path in `path` mode. `follow` carries up to 100 points in the command, has no id and no point numbers, and returns to the mode it came from. `path_start` names a path file (§11), which is downloaded, has numbered points for progress and for continuing, and returns to `idle`.
 - `stop` is accepted in every mode.
+
+**Geometry.** The command `geometry` has no parameters. Its result describes the mower in its own frame, in metres. The origin is the reference point (§4). x points forward and y points left.
+
+```json
+{ "outline": [[-0.15, 0.1375], [-0.15, -0.1375], [0.205, -0.1375], [0.2675, -0.2], [0.3675, -0.2],
+               [0.43, -0.1375], [0.43, 0.1375], [0.3675, 0.2], [0.2675, 0.2], [0.205, 0.1375]],
+  "wheels": { "track_width": 0.375, "diameter": 0.30, "width": 0.05 },
+  "antenna": [0.18, 0.00],
+  "blades": [{ "centre": [0.18, 0.00], "diameter": 0.22 }],
+  "cut_width": 0.22 }
+```
+
+| Field | Meaning |
+|---|---|
+| `outline` | The body seen from above: 3 to 32 points `[x, y]` in order around the body |
+| `wheels` | The two drive wheels: `track_width` (between the wheel centres), `diameter` and `width`. The wheels sit on the drive axle at y = ±`track_width`/2 |
+| `antenna` | The centre of the GNSS antenna, `[x, y]` |
+| `blades` | One or more blades: `centre` `[x, y]` and `diameter` |
+| `cut_width` | The width of the strip that the blades cut together |
+
+- The values are constants of the firmware. They change only with a firmware update, and no command sets them. The firmware drives with the same values.
+- The server asks for the geometry in two cases. It holds no geometry from this mower, or the `firmware` in the state (§7.1) is not the firmware that its geometry came from. A lost answer is asked for again at the next state.
+- A mower that answers `unknown_cmd` gets default values on the server. The user can edit them in the app. Values from the mower cannot be edited.
+- The server uses `cut_width` and the blades to plan paths, and the outline to draw the mower to scale. The app uses `track_width` to turn a joystick into a setpoint (§9).
+- The example holds the values of the mower ([Mower-Hardware](Mower-Hardware#geometry)).
 
 ## 9. Live driving
 
