@@ -1,0 +1,53 @@
+# Reusable (workflow_call only, never runs on its own): reopens an issue that
+# was closed as completed while its body still has unticked plan steps
+# (`- [ ]`, outside fenced code blocks), and comments with the open steps.
+# Callers run it on `issues: closed`. Why: closes by a PR merge or in the web
+# UI skip every agent-side check. Needs `issues: write` from the caller job.
+# rmx-lt/blade-of-grass#135
+name: reusable-plan-check
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.event.issue.state_reason == 'completed'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Reopen when plan steps are open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.issue.body }}
+        shell: python
+        run: |
+          import os, re, subprocess
+          steps, fence = [], None
+          for line in (os.environ.get("BODY") or "").splitlines():
+              mark = re.match(r"\s*(`{3,}|~{3,})", line)
+              if mark:
+                  if fence is None:
+                      fence = mark.group(1)[0]
+                  elif mark.group(1)[0] == fence:
+                      fence = None
+                  continue
+              step = re.match(r"\s*- \[ \] (.*)", line)
+              if fence is None and step:
+                  steps.append(step.group(1).strip())
+          if not steps:
+              print("All plan steps are ticked.")
+              raise SystemExit
+          listed = "\n".join(f"- {s}" for s in steps)
+          comment = (
+              "Reopened: this issue was closed with open plan steps.\n\n"
+              f"{listed}\n\n"
+              "Tick the steps that are done. Write a dropped step as "
+              "`- [x] ~~step~~ (dropped: reason)`. Then close the issue again.\n"
+          )
+          subprocess.run(["gh", "issue", "reopen", os.environ["NUMBER"],
+                          "--comment", comment], check=True)

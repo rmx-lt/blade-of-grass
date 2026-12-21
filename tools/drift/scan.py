@@ -42,10 +42,11 @@ MARKER = "<!-- drift-scan -->"
 FILES = ("LICENSE", "README.md")
 WORKFLOWS = ".github/workflows/"
 OLD_CALLER = WORKFLOWS + "rmx.yml"
-SPLIT = ("add-to-project", "wiki-check", "wiki-dispatch")
+SPLIT = ("add-to-project", "plan-check", "wiki-check", "wiki-dispatch")
 CALLER_PATHS = (OLD_CALLER, *(f"{WORKFLOWS}{name}.yml" for name in SPLIT))
 HOME_USES = {
     "add-to-project": "uses: ./.github/workflows/reusable-add-to-project.yml",
+    "plan-check": "uses: ./.github/workflows/reusable-plan-check.yml",
     "wiki-check": "uses: ./.github/workflows/reusable-wiki-check.yml",
 }
 ANSI = re.compile(r"\x1b\[[0-9;]*m")

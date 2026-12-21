@@ -33,10 +33,12 @@ class CallerTest(unittest.TestCase):
     def setUp(self):
         self.templates = {
             "split/add-to-project": "name: add-to-project\n",
+            "split/plan-check": "name: plan-check\n",
             "split/wiki-check": "name: wiki-check\n",
             "split/wiki-dispatch": "name: wiki-dispatch\n",
         }
         self.component = split(add_to_project="name: add-to-project\n",
+                               plan_check="name: plan-check\n",
                                wiki_check="name: wiki-check\r\n",
                                wiki_dispatch="name: wiki-dispatch\n")
 
@@ -53,10 +55,11 @@ class CallerTest(unittest.TestCase):
         ])
 
     def test_nothing_is_all_missing(self):
-        self.assertEqual(len(scan.check_caller("rmx-server-app", {}, self.templates)), 3)
+        self.assertEqual(len(scan.check_caller("rmx-server-app", {}, self.templates)), 4)
 
     def test_dot_github_has_no_wiki_dispatch(self):
-        files = split(add_to_project="name: add-to-project\n", wiki_check="name: wiki-check\n")
+        files = split(add_to_project="name: add-to-project\n", plan_check="name: plan-check\n",
+                      wiki_check="name: wiki-check\n")
         self.assertEqual(scan.check_caller(".github", files, self.templates), [])
         self.assertEqual(scan.check_caller(".github", self.component, self.templates), [
             ".github: .github/workflows/wiki-dispatch.yml not expected"])
@@ -69,6 +72,7 @@ class CallerTest(unittest.TestCase):
 
     def test_home_checks_local_uses(self):
         files = split(add_to_project=scan.HOME_USES["add-to-project"] + "\n",
+                      plan_check=scan.HOME_USES["plan-check"] + "\n",
                       wiki_check=scan.HOME_USES["wiki-check"] + "\n")
         self.assertEqual(scan.check_caller(scan.HOME, files, self.templates), [])
         files[".github/workflows/wiki-check.yml"] = "on: workflow_call\n"
