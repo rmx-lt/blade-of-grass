@@ -20,7 +20,7 @@ Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway boar
 
 Changed on 2026-12-22, version 0.6: a mower gets its certificates from the server with a one-time code ([blade-of-grass#167](https://github.com/rmx-lt/blade-of-grass/issues/167)). §18 is new. The mower now serves one page without encryption, which shows the code (§17.1, §18.5). The first certificate does not come over USB any more (§17.2, §17.6). The MQTT messages did not change.
 
-Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts. The commands `status`, `tasks`, `memory` and `network` are new ([blade-of-grass#164](https://github.com/rmx-lt/blade-of-grass/issues/164), §8.1).
+Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts. The commands `status`, `tasks`, `memory` and `network` are new ([blade-of-grass#164](https://github.com/rmx-lt/blade-of-grass/issues/164), §8.1). Logs, crash reports, the command `log_level` and the metric `direct.rssi` are new ([blade-of-grass#165](https://github.com/rmx-lt/blade-of-grass/issues/165), §19, §16.5).
 
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
 
@@ -44,6 +44,7 @@ Changed on 2026-12-22, version 0.7: every command works on every connection ([bl
 16. [Metrics](#16-metrics)
 17. [Direct link (Wi-Fi)](#17-direct-link-wi-fi)
 18. [Certificates by one-time code](#18-certificates-by-one-time-code)
+19. [Logs and crash reports](#19-logs-and-crash-reports)
 
 ## 1. Roles
 
@@ -85,6 +86,8 @@ The mower is one device on MQTT, and its topics are `mower/<name>/…`. The gate
 | `mower/<name>/metrics/<part>` | up | 1 | yes | JSON catalogue | 16 |
 | `mower/<name>/path/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 11, 12 |
 | `mower/<name>/fw/req`, `…/chunk`, `…/res` | up, down, down | 1 | no | chunk transfer | 12 |
+| `mower/<name>/log` | up | 1 | no | JSON log lines | 19.1 |
+| `mower/<name>/crash/info`, `…/req`, `…/chunk`, `…/res`, `…/done` | up, down, up, up, down | 1 | no | crash report | 19.3 |
 
 "Up" is device → server, "down" is server → device.
 
@@ -119,9 +122,9 @@ What the autopilot does when the link is lost is in §7.1 and §15 (monitor stre
 
 ### 4.3 Reliable messages
 
-Commands, acks, state, events, recorded points, catalogues and chunk requests are **reliable**: QoS 1 on MQTT. Telemetry, monitor samples and live-driving setpoints are not: a lost one is simply gone.
+Commands, acks, state, events, recorded points, catalogues, log lines, crash reports and chunk requests are **reliable**: QoS 1 on MQTT. Telemetry, monitor samples and live-driving setpoints are not: a lost one is simply gone.
 
-Reliable does not mean guaranteed. A reliable message is still lost when the autopilot restarts with it in hand, or when the mower is offline longer than its MQTT client keeps unsent messages. Each flow says how it recovers: commands by the server's resend (§5), recorded points by visible gaps (§10), chunks by the requester's retry (§12), state by publishing again when the link comes up (§4.2).
+Reliable does not mean guaranteed. A reliable message is still lost when the autopilot restarts with it in hand, or when the mower is offline longer than its MQTT client keeps unsent messages. Each flow says how it recovers: commands by the server's resend (§5), recorded points by visible gaps (§10), chunks by the requester's retry (§12, §19.3), log lines by visible gaps (§19.1), state by publishing again when the link comes up (§4.2).
 
 ## 5. Commands and acks
 
@@ -203,6 +206,7 @@ The rest of the rules differ only where the connection itself is different:
 | Lost while the other side controls the mower | Nothing changes | Nothing changes |
 | Telemetry | At the periods of the catalogue (§7.2) | 5 times per second in every mode (§17.3) |
 | Monitor streams | End when the server link is lost | End when the direct link is lost |
+| Logs and crash reports | Sent (§19) | Not sent. The command `log_level` works |
 
 Both connections get every change of the state, the events and the telemetry, whoever is in control.
 
@@ -341,7 +345,7 @@ The server needs a few values to draw the map, run paths and fill the app's fixe
 - "Up" is mower → network, "down" is network → mower.
 - They are counters (§16.3): bytes since boot, charted as a rate. The per-topic counters are a family (§16.2): a topic appears once it has carried data.
 - `total` is larger than `ntrip` plus the topics: the rest is encryption, connection set-up and keep-alive overhead, which the app shows as "other".
-- Maps and paths are the `mower/<name>/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics.
+- Maps and paths are the `mower/<name>/path/…` topics, firmware the `…/fw/…` topics, fast charts the `…/monitor` topics, logs the `…/log` topic and crash reports the `…/crash/…` topics.
 - These counters and `signal.rssi` are sent every 60 s. For a live view finer than a minute, the counters can be sampled on demand (§15).
 
 ### 7.3 `mower/<name>/event`
@@ -393,6 +397,7 @@ This table is the autopilot's whole state machine, and it holds for every connec
 | `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
 | `geometry` | | any | unchanged | | Result: the mower's geometry (Geometry below) |
 | `status`, `tasks`, `memory`, `network` | | any | unchanged | | Four commands that read the condition of the mower (§8.1) |
+| `log_level` | `level` (string), optional `seconds` (number) | any | unchanged | | Sets which log lines the mower sends (§19.2) |
 
 - A path carries no speed. How fast the autopilot drives is its own decision, below the speed limits (§7.1), which `speed_limit` changes at any time.
 - A path that ends by itself gets the final ack `done`; one ended by `stop` gets `cancelled`; one ended by a fault gets the fault code.
@@ -438,7 +443,7 @@ This table is the autopilot's whole state machine, and it holds for every connec
 ```json
 { "uptime": 86412, "reset": "power_on", "clock": true,
   "temperature": 48.5, "load": [12.0, 31.5],
-  "gateway": "rmx-mower-gateway,1.0.0,14d02ee",
+  "gateway": "rmx-mower-gateway,1.0.0,14d02ee", "log_level": "warning", "crash_report": false,
   "parts": { "motors": true, "gnss": true, "gateway": true, "modem": true, "wifi": true } }
 ```
 
@@ -450,6 +455,8 @@ This table is the autopilot's whole state machine, and it holds for every connec
 | `temperature` | °C | Temperature of the chip |
 | `load` | % | Load of core 0 and core 1 |
 | `gateway` | | The text of VERSION from the gateway board (§14.3), or null when it is unknown |
+| `log_level` | | The log level now (§19.2) |
+| `crash_report` | | Whether a crash report waits on the mower (§19.3) |
 | `parts` | | Whether each part answers: `motors` (the motor side on I2C), `gnss` (the GNSS module), `gateway` (the gateway board on the bridge link), `modem` (the modem behind it), `wifi` (the C6). Null while it was not asked yet |
 
 Reset reasons, also for `reason` in the event `boot` (§7.3):
@@ -458,8 +465,8 @@ Reset reasons, also for `reason` in the event `boot` (§7.3):
 |---|---|
 | `power_on` | The power came on |
 | `restart` | The firmware restarted the board: the command `restart`, or an update |
-| `crash` | The firmware crashed |
-| `watchdog` | A part of the firmware hung, and a watchdog restarted the board |
+| `crash` | The firmware crashed. A crash report is stored if there was time to write it (§19.3) |
+| `watchdog` | A part of the firmware hung, and a watchdog restarted the board. A crash report can be stored then too |
 | `brownout` | The supply voltage was too low |
 | `usb` | The USB port restarted the board, for example to flash it |
 | `other` | Anything else |
@@ -951,6 +958,7 @@ For orientation: the published catalogues are what counts, and the server never 
 | Autopilot | `system.psram.free` | | number | B | gauge | 10 | 10 | yes |
 | Autopilot | `system.psram.pct` | | number | % | gauge | 10 | 10 | yes |
 | Autopilot | `signal.rssi` | `signal.strength` | number | dBm | gauge | 60 | | yes |
+| Autopilot | `direct.rssi` | | number | dBm | gauge | 10 | 1 | yes |
 | Autopilot | `usage.total.up`, `usage.total.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
 | Autopilot | `usage.ntrip.up`, `usage.ntrip.down` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
 | Autopilot | `usage.mqtt.up.*`, `usage.mqtt.down.*` | | number | B | counter | 60 | 1, 2, 5, 10 | yes |
@@ -962,6 +970,7 @@ For orientation: the published catalogues are what counts, and the server never 
 
 - Processor load is read at most once per second on the autopilot: reading it briefly stops the task scheduler, which the board that drives the motors should not do often.
 - `signal.rssi` offers no fast rates: the modem answers a signal query only while its data connection is paused for 2 to 3 seconds, so the autopilot reads it once a minute.
+- `direct.rssi` is the signal of the phone or laptop on the Wi-Fi of the mower, as the mower receives it. It is null while no device is on that Wi-Fi. When there is more than one, it is the one that uses the direct link.
 - The autopilot has no disk. Their storage is flash: the settings area (`system.nvs.pct`) today, and one more metric per file system if a board gets one.
 
 ## 17. Direct link (Wi-Fi)
@@ -1205,3 +1214,115 @@ The certificates stay after new firmware. No key is in a log, an event, a comman
 - The page can do nothing else. It has no field, no button and no command, and it shows no measurement, no key and no `device_code`. `GET /` is the only request on port 80. Every other address answers 404, and every other method 405.
 - The page is not encrypted, because the browser has no certificate to trust yet. The Wi-Fi has a password, and the code alone gives nothing without a login in the app.
 - The phone opens `link` over its mobile internet, which it keeps on this Wi-Fi (§17.1). A person with a laptop types the code into the app on another device.
+
+## 19. Logs and crash reports
+
+A developer reads the log of the mower and the report of a crash on the server, without USB. Both go only over MQTT to the server, not over the direct link.
+
+A log line never holds a password, a key, a one-time code, a `device_code` (§18) or an identity of the modem or the SIM card. A crash report holds the stacks of the tasks, and a stack can hold a secret by chance. So the server gives crash reports only to a logged-in person, and they are never published.
+
+### 19.1 Log lines
+
+`mower/<name>/log`, QoS 1, not retained. One message holds a group of lines:
+
+```json
+{ "boot": 57, "index": 120, "lines": [
+  { "uptime": 5210.482, "time": 1794650020.03, "level": "warning", "part": "link_server", "text": "no Wi-Fi network: no password is stored" },
+  { "uptime": 5210.917, "time": 1794650020.46, "level": "error", "part": "motion", "text": "I2C failed, motors off" } ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `boot` | The boot counter (§4.1) of the start in which the lines were made |
+| `index` | The number of the first line in the message. The lines are numbered from 0 since the start, one after the other |
+| `uptime` | Seconds since the start, when the line was made |
+| `time` | The same moment as a time (§4.1), or null when the clock was not set then |
+| `level` | `error`, `warning`, `info` or `debug` |
+| `part` | The part of the firmware that wrote the line, at most 32 characters |
+| `text` | The text, at most 200 bytes of UTF-8. A longer text is cut |
+
+- **When.** The mower sends the lines that wait at most 2 s after the first of them was made, while the server link is up (§4.2).
+- **Limits.** One message has at most 2048 bytes, so it holds up the LTE modem for about 0.2 s. The mower sends at most 16 KB of log messages per minute, about 2.5 % of what the modem can carry (§15). It waits for the broker's answer to one message before it sends the next.
+- **Offline.** The mower keeps the newest 64 KB of lines in memory. When that is full, the oldest line goes. The same buffer holds the lines that wait because of the limit per minute. After the link comes up, the mower sends the lines in order, a full buffer in about 5 minutes.
+- **Lost lines.** Every line gets its number when it is made, also a line that is lost later. So a missing range is a gap that the server can show. Lost lines are not sent again. The lines of one message always follow each other without a gap.
+- **Repeats.** The server ignores a line whose `boot` and number it already has.
+- **Restart.** Lines that were not sent before a restart are lost, because the buffer is in memory: a write to the flash would stop the control of the motors for a moment. For a crash there is the crash report.
+- Logs never delay the control of the motors. When a line cannot be stored at once, it is lost and leaves a gap.
+
+### 19.2 Log level
+
+The command `log_level` (§8) sets which lines the mower keeps and sends: the lines of that level and of every more serious one. The normal level is `warning`: warnings and errors.
+
+```json
+{ "id": "c-77aa", "cmd": "log_level", "level": "info", "seconds": 600 }
+```
+
+| Parameter | Rule |
+|---|---|
+| `level` | `error`, `warning`, `info` or `debug` |
+| `seconds` | Optional: how long the level holds, 1 to 3600, 600 unless given. After that the level is `warning` again. `warning` and `error` ignore it: `warning` is the normal level, and `error` holds until the next command or restart |
+
+- The result is `{"level": "info", "seconds": 600}`: the level as it now is, and how long it holds, or null for `seconds` without an end.
+- After a restart the level is `warning`. So a forgotten level never uses mobile data for long.
+- A firmware that is built without the `debug` lines sends the lines that it has. The command is still `done`.
+
+### 19.3 Crash report
+
+When the firmware crashes, the board writes a crash report to its flash and restarts. The report is a core dump of ESP-IDF: the registers and the stack of each task. Its bytes are the whole image as ESP-IDF stores it, with its header and checksum (`esp_core_dump_image_get`). It holds only the stacks, not the other memory (`CONFIG_ESP_COREDUMP_CAPTURE_DRAM` is off). It has at most 256 KB, the size of its partition ([Mower-Autopilot](Mower-Autopilot)).
+
+The mower holds one report. A newer crash replaces the older one, also if the server does not have it yet.
+
+The server fetches the report in chunks, in the opposite direction of §12:
+
+| Topic | Direction | QoS | Payload |
+|---|---|---|---|
+| `mower/<name>/crash/info` | up | 1 | JSON: the mower holds a report |
+| `mower/<name>/crash/req` | down | 1 | JSON: the server asks for one chunk |
+| `mower/<name>/crash/chunk` | up | 1 | Binary: the chunk |
+| `mower/<name>/crash/res` | up | 1 | JSON: the request failed |
+| `mower/<name>/crash/done` | down | 1 | JSON: the server has the whole report |
+
+None of them is retained.
+
+1. Each time the server link comes up (§4.2) and a report is stored, the mower publishes `crash/info`:
+
+   ```json
+   { "boot": 58, "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "size": 22848,
+     "elf_sha256": "14d02ee5a", "task": "link", "reason": "Store access fault" }
+   ```
+
+2. If the server already has a report with that `sha256` from this mower, it goes on with step 5.
+3. The server asks for the chunks one after the other on `crash/req`:
+
+   ```json
+   { "request_id": "k0", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "chunk": 0 }
+   ```
+
+4. The mower answers each request with one chunk on `crash/chunk`, in the format of §12.2: 4096 bytes, only the last one is shorter. The SHA-256 in the header is the one of the whole report.
+5. When the SHA-256 of the whole file is right and the report is stored safely, the server publishes `crash/done`:
+
+   ```json
+   { "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }
+   ```
+
+6. The mower deletes the report with that `sha256`. It never deletes a report for another reason, except when a newer crash replaces it.
+
+| Field of `crash/info` | Meaning |
+|---|---|
+| `boot` | The boot counter now. The crash was in an earlier start |
+| `sha256` | SHA-256 of the whole report, 64 lower-case hex characters. It is also the name of the report |
+| `size` | Size of the report in bytes |
+| `elf_sha256` | The first 9 or more hex characters of the SHA-256 of the ELF file (the build result with the names of the functions) of the firmware that crashed. It finds the file that makes the report readable, also after an update |
+| `task` | The task that crashed, or null |
+| `reason` | What happened, as text for people, at most 200 characters, or null |
+
+**Limits.** The server asks for at most one chunk per second, so a report uses at most about 4 KB/s and the largest one takes about a minute. It asks only while the state of the mower (§7.1) says `idle` or `fault`, so a report never slows down driving. The mower deletes a report only in these modes too, because that stops the processor for a moment. The server fetches at most 10 reports of one mower in 24 hours: a mower that crashes again and again does not use up the mobile data. After that it leaves the newest report on the mower until the next `crash/info` that it can take.
+
+**Lost parts:**
+
+- Without an answer within 10 s, the server asks for the same chunk again with a new `request_id`, up to 5 times in a row. Then it stops, keeps the chunks that it has, and goes on at the next `crash/info` with the same `sha256`.
+- When the mower leaves `idle` and `fault`, the server waits. It goes on when the mower is back in one of them.
+- A lost `crash/done` does no harm: the mower publishes `crash/info` again when the link comes up, and the server answers with `crash/done`.
+- A request that the mower cannot answer gets an error on `crash/res`, in the format of §12.3. `not_found`: the mower has no report with that `sha256`, so the server drops the chunks that it has. `bad_request`: not a request, or a chunk number past the end. `internal`: the mower cannot read the report.
+- If the SHA-256 of the whole file is wrong, the server drops the chunks and starts again, once for each `crash/info`.
+- A stored report that is damaged is not offered: the mower deletes it and writes a log line with the level `error`.
