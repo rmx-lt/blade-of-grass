@@ -1,6 +1,6 @@
 # Mower hardware
 
-How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at full power on the mower, without load (2026-12-16). The bridge link is not verified on hardware yet.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
+How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at full power on the mower, without load (2026-12-16). The wire of the bridge link is tested with a test program on the P4 (2026-12-15), not yet with the autopilot firmware.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
 
 ## Two boards
 
@@ -15,7 +15,7 @@ Safety lives on the P4: it stops by itself when the server's command acks or the
 
 ## The bridge link
 
-One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two channels share it: the modem's bytes, and control messages (pin commands, the modem status, flow control, a start notice). The frames and messages are in [Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart).
+One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two channels share it: the modem's bytes, and control messages (pin commands, the modem status, flow control, a start notice, the version of the gateway firmware). The frames and messages are in [Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart).
 
 | T-SIM7600 | Signal | P4 board (JP1) |
 |---|---|---|
@@ -23,7 +23,7 @@ One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two c
 | GPIO19 | UART2 RX ← TX | GPIO32 |
 | GND | | GND |
 
-Not verified on hardware yet. Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
+Verified on 2026-12-15 with a test program on the P4: 921600 baud works in both directions without a lost byte ([results](Mower-Gateway-Tools#results-2026-12-15)). The real autopilot firmware does not use the link yet ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)). Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
 
 ## Motor and sensor wiring
 
