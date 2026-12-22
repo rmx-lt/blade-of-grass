@@ -20,7 +20,7 @@ Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway boar
 
 Changed on 2026-12-22, version 0.6: a mower gets its certificates from the server with a one-time code ([blade-of-grass#167](https://github.com/rmx-lt/blade-of-grass/issues/167)). §18 is new. The mower now serves one page without encryption, which shows the code (§17.1, §18.5). The first certificate does not come over USB any more (§17.2, §17.6). The MQTT messages did not change.
 
-Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts.
+Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts. The commands `status`, `tasks`, `memory` and `network` are new ([blade-of-grass#164](https://github.com/rmx-lt/blade-of-grass/issues/164), §8.1).
 
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
 
@@ -219,7 +219,7 @@ Both connections get every change of the state, the events and the telemetry, wh
 3. When the new image runs and has reached the server, it confirms itself and sends the final ack `done` with the result `{"version", "previous", "partition"}`.
 4. If the new image does not get that far, the autopilot starts the old image again and sends the final ack `failed` with the error `rolled_back`.
 
-While an update runs, the autopilot answers every other command with `busy`, except `stop` (which cancels the update before the restart) and `monitor_start` / `monitor_stop`.
+While an update runs, the autopilot answers every other command with `busy`, except `stop` (which cancels the update before the restart), `monitor_start` / `monitor_stop` and the commands that read the condition (§8.1).
 
 | `error` | When |
 |---|---|
@@ -356,7 +356,7 @@ Every event has `time`, `boot` and `seq`. `seq` counts the events since boot, fr
 
 | `event` | Extra fields | When |
 |---|---|---|
-| `boot` | `firmware` (string), `reason` (string) | The autopilot started |
+| `boot` | `firmware` (string), `reason` (string: a reset reason from §8.1) | The autopilot started |
 | `fault` | `code` (string), `message` (string) | Entered `fault` (§7.1) |
 | `fault_cleared` | | Left `fault` |
 | `fix_lost` | `fix` (string: a fix name from §16.4) | The fix dropped below `rtk_fixed` |
@@ -392,6 +392,7 @@ This table is the autopilot's whole state machine, and it holds for every connec
 | `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and reconnects with them at once (§13) |
 | `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
 | `geometry` | | any | unchanged | | Result: the mower's geometry (Geometry below) |
+| `status`, `tasks`, `memory`, `network` | | any | unchanged | | Four commands that read the condition of the mower (§8.1) |
 
 - A path carries no speed. How fast the autopilot drives is its own decision, below the speed limits (§7.1), which `speed_limit` changes at any time.
 - A path that ends by itself gets the final ack `done`; one ended by `stop` gets `cancelled`; one ended by a fault gets the fault code.
@@ -422,6 +423,97 @@ This table is the autopilot's whole state machine, and it holds for every connec
 - A mower that answers `unknown_cmd` gets default values on the server. The user can edit them in the app. Values from the mower cannot be edited.
 - The server uses `cut_width` and the blades to plan paths, and the outline to draw the mower to scale. The app uses `track_width` to turn a joystick into a setpoint (§9).
 - The example holds the values of the mower ([Mower-Hardware](Mower-Hardware#geometry)).
+
+### 8.1 Commands that read the condition
+
+`status`, `tasks`, `memory` and `network` tell how a running mower is, without USB. They have no parameters and change nothing. They work in every mode, on every connection, for both sides, and also while a firmware update runs (§6).
+
+- The whole ack has at most 4096 bytes.
+- A value that is not known is `null`. A field is never left out.
+- The answer comes from the last measurement, so that a question never disturbs the control of the motors. The load is at most 10 s old, and it is measured at most once per second (§16.5).
+- No answer holds a password, a key, a one-time code, an address on the internet, the name of a Wi-Fi client, or an identity of the modem or the SIM card.
+
+**`status`**: is the mower healthy? Mode, fault, versions and control are in the state (§7.1) and not repeated here.
+
+```json
+{ "uptime": 86412, "reset": "power_on", "clock": true,
+  "temperature": 48.5, "load": [12.0, 31.5],
+  "gateway": "rmx-mower-gateway,1.0.0,14d02ee",
+  "parts": { "motors": true, "gnss": true, "gateway": true, "modem": true, "wifi": true } }
+```
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `uptime` | s | Time since the start, a whole number |
+| `reset` | | Why the board started last: a reset reason (below) |
+| `clock` | | Whether the clock is set (§4.1) |
+| `temperature` | °C | Temperature of the chip |
+| `load` | % | Load of core 0 and core 1 |
+| `gateway` | | The text of VERSION from the gateway board (§14.3), or null when it is unknown |
+| `parts` | | Whether each part answers: `motors` (the motor side on I2C), `gnss` (the GNSS module), `gateway` (the gateway board on the bridge link), `modem` (the modem behind it), `wifi` (the C6). Null while it was not asked yet |
+
+Reset reasons, also for `reason` in the event `boot` (§7.3):
+
+| Reason | Meaning |
+|---|---|
+| `power_on` | The power came on |
+| `restart` | The firmware restarted the board: the command `restart`, or an update |
+| `crash` | The firmware crashed |
+| `watchdog` | A part of the firmware hung, and a watchdog restarted the board |
+| `brownout` | The supply voltage was too low |
+| `usb` | The USB port restarted the board, for example to flash it |
+| `other` | Anything else |
+
+**`tasks`**: what does the processor do, and is a stack almost full?
+
+```json
+{ "count": 24, "tasks": [
+  { "name": "motion", "core": 1, "priority": 20, "cpu": 11.8, "stack_free": 1820 },
+  { "name": "control", "core": null, "priority": 10, "cpu": 2.1, "stack_free": 3104 } ] }
+```
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `count` | | How many tasks run |
+| `tasks` | | At most 32 tasks, the ones with the least free stack first |
+| `name` | | Name of the task, at most 15 characters |
+| `core` | | 0 or 1, or null when the task can run on both |
+| `priority` | | Priority in FreeRTOS. A higher number goes first |
+| `cpu` | % | Share of one core. The idle tasks are in the list too |
+| `stack_free` | B | The least free stack since the start |
+
+**`memory`**
+
+```json
+{ "internal": { "total": 524288, "free": 201344, "min_free": 180224, "largest": 114688 },
+  "psram": { "total": 33554432, "free": 31457280, "min_free": 30408704, "largest": 30932992 },
+  "nvs": { "nvs": 62.5, "identity": 18.0 } }
+```
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `internal`, `psram` | B | The internal memory and the external memory: `total`, `free` now, `min_free` (the least since the start) and `largest` (the largest free block) |
+| `nvs` | % | How full each settings area of the flash is, by the name of its partition |
+
+**`network`**: which connections are up?
+
+```json
+{ "lte": { "up": true, "seconds": 5210, "rssi": -71, "error": null },
+  "server": { "up": true, "seconds": 5195, "error": null },
+  "ntrip": { "up": false, "seconds": 42, "error": "The caster refused the login" },
+  "wifi": { "up": true, "clients": 1, "link": false } }
+```
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `lte` | | The internet connection through the modem. `rssi` is the signal in dBm, read once a minute (§16.5) |
+| `server` | | The server link (§4.2) |
+| `ntrip` | | The connection to the NTRIP caster (§13) |
+| `up` | | Whether the connection works. For `wifi`: whether the access point is open |
+| `seconds` | s | How long it has been up or down, a whole number |
+| `error` | | Why it went down or does not come up, at most 100 characters for people. Null when there is no error |
+| `clients` | | How many devices are on the Wi-Fi of the mower |
+| `link` | | Whether a client uses the direct link (§17) |
 
 ## 9. Live driving
 
