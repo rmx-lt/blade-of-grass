@@ -143,7 +143,7 @@ The module is a WTRTK-980 with a UM980 receiver ([hub, pins](https://github.com/
 EN, PPS and COM1 are not connected. Pins 13 and 15 are the 7th and the 8th pin of the column at the board edge, counted from the red antenna. The place of the antenna is in the section Geometry.
 
 - **Why these pins:** after a reset, GPIO4 is an input, so it does not work against the output of the module. GPIO46 and GPIO47 are also free, but their supply pin is separate and can need a regulator that the firmware switches on.
-- **Verified on 2026-12-22:** the P4 asked the module for its version and got a complete answer, so both wires work. The module sends no positions by itself on COM2: the firmware must switch them on. The position is not tested yet.
+- **Verified on 2026-12-22:** the P4 asked the module for its version and got a complete answer, so both wires work. The module sends no positions by itself on COM2: the firmware must switch them on with one of the [position commands](https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position). With the antenna at its place on that day, the module gave a position without corrections from 14 to 16 satellites. How to repeat the check: [Mower-Autopilot](Mower-Autopilot#check-the-gnss-module). A position with corrections is not tested yet: [rmx-mower-autopilot#83](https://github.com/rmx-lt/rmx-mower-autopilot/issues/83).
 
 ## Why a modem bridge
 
