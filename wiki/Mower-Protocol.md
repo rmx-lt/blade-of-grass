@@ -16,7 +16,9 @@ Changed on 2026-12-17 within version 0.4: the battery never blocks the mower ([b
 
 Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The new command `geometry` returns the mower's shape, wheels, antenna and blades (§8, Geometry). A position of the mower is the middle of its drive axle, not the antenna (§4).
 
-**Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The bridge link, the gateway as a modem bridge and the autopilot are not built. The work is planned in the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96).
+Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway board which firmware it runs, with VERSION_GET and VERSION on the bridge link ([blade-of-grass#171](https://github.com/rmx-lt/blade-of-grass/issues/171), §14.3, §14.5). The messages between the mower and the server did not change.
+
+**Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet.
 
 ## Contents
 
@@ -568,7 +570,9 @@ The RTK receiver needs a correction stream from an NTRIP caster. The NTRIP clien
 
 The gateway board is a modem bridge. It carries the serial line of the SIM7600G-H modem to the autopilot unchanged. When the autopilot asks, it sets the modem pins and the LED. The autopilot runs esp_modem, CMUX, PPP and everything above them. For the autopilot, the modem is as if on its own UART. The gateway does not read the modem bytes, holds no secrets and has no MQTT connection.
 
-The link is one UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS. Gateway GPIO23 (UART2 TX) goes to autopilot GPIO33, gateway GPIO19 (UART2 RX) comes from autopilot GPIO32. The wiring is in [Mower-Hardware](Mower-Hardware). The design of the gateway is in `.espstack/architecture/` of [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway). **Not verified on hardware yet.**
+The link is one UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS. Gateway GPIO23 (UART2 TX) goes to autopilot GPIO33, gateway GPIO19 (UART2 RX) comes from autopilot GPIO32. The wiring is in [Mower-Hardware](Mower-Hardware). The design of the gateway is in `.espstack/architecture/` of [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway).
+
+**Verified on hardware on 2026-12-15:** the wire between the two boards carries 921600 baud in both directions without a lost byte. The messages `0x01` to `0x08` and the flow control work with the real modem. A test program on the P4 board took the place of the autopilot firmware ([results](Mower-Gateway-Tools#results-2026-12-15)). Not verified yet: the real autopilot firmware, and the version question.
 
 ### 14.1 Frames
 
@@ -606,10 +610,32 @@ The first byte of the payload is the message type. The rest is its body. Numbers
 | `0x06` | LED_SET | autopilot → gateway | Level (1 byte: `0` off, `1` on) |
 | `0x07` | PAUSE | gateway → autopilot | Empty (§14.4) |
 | `0x08` | RESUME | gateway → autopilot | Empty (§14.4) |
+| `0x09` | VERSION_GET | autopilot → gateway | Empty |
+| `0x0A` | VERSION | gateway → autopilot | The gateway firmware as ASCII text: `<name>,<version>,<commit>` (Version below) |
 
 - The pin levels are the levels of the gateway's GPIOs. What a level does to the modem (power, flight mode, sleep) is in [Mower-Gateway-SIM7600](Mower-Gateway-SIM7600).
-- The gateway sends STATUS in three cases: on STATUS_GET, on a change of the STATUS input, and after a PIN_SET, a LED_SET or the end of a PWRKEY_PULSE. Commands have no other answer. The autopilot reads the result from STATUS.
+- The gateway sends STATUS in three cases: on STATUS_GET, on a change of the STATUS input, and after a PIN_SET, a LED_SET or the end of a PWRKEY_PULSE. The commands that set something (PIN_SET, PWRKEY_PULSE, LED_SET) have no other answer. The autopilot reads the result from STATUS.
 - The gateway drops a message of an unknown type, with a body of the wrong length, or with a value out of range. A PIN_SET or PWRKEY_PULSE for PWRKEY that arrives during a pulse is dropped too.
+
+**Version.** The gateway answers each VERSION_GET with one VERSION. It never sends VERSION without a question. The text has three fields with a comma between them:
+
+| Field | Value |
+|---|---|
+| `<name>` | The name of the firmware, always `rmx-mower-gateway` |
+| `<version>` | The version of the firmware, for example `1.0.0` |
+| `<commit>` | The git commit of the build: its first 7 or more hex digits in lower case. A build with changes that are not committed adds `-dirty`, for example `14d02ee-dirty`. A build that cannot read the commit sends `unknown` |
+
+- The text has at most 96 characters, all printable ASCII. No field is empty or contains a comma. The text has no zero byte and no line break at its end: the length of the frame gives its length.
+- The text holds no identifier of the modem or the SIM card.
+
+Example: a gateway with version 1.0.0, built from the commit `14d02ee`. The bytes are the whole frames on the wire (§14.1), with COBS, the CRC and the `0x00` at the end.
+
+```text
+VERSION_GET   05 02 09 44 EA 00
+VERSION       24 02 0A 72 6D 78 2D 6D 6F 77 65 72 2D 67 61 74 65 77 61 79 2C
+              31 2E 30 2E 30 2C 31 34 64 30 32 65 65 99 F0 00
+              = rmx-mower-gateway,1.0.0,14d02ee
+```
 
 ### 14.4 Flow control
 
@@ -623,7 +649,10 @@ The modem UART carries about 11.5 KB/s in each direction, the bridge link about 
 - At start, the gateway puts the modem pins in the safe state. It never pulses PWRKEY by itself, so the modem keeps running when the gateway restarts. Safe state: PWRKEY low, FLIGHT high (radio on), DTR low (modem awake), LED off.
 - Then the gateway sends STARTED. Bytes that were in the gateway's buffers before the restart are gone, and the link is not paused.
 - The autopilot sends STATUS_GET after it starts and after every STARTED, because it may have missed the STARTED of a gateway that started first.
-- The link has no version check. Both firmwares build against this section.
+- The autopilot also sends VERSION_GET after it starts and after every STARTED, because the gateway can have new firmware after a restart. It then forgets the version that it had.
+- The autopilot waits 1 s for VERSION. Without an answer it asks again, 3 times in total. A new STARTED begins the 3 tries again.
+- No answer after 3 tries means that the gateway has a firmware from before this command, which drops the unknown message. The autopilot then reports the version as unknown and stops asking until the next start or STARTED. A VERSION that is not in the form of §14.3 also counts as no answer.
+- The version is only information. The modem works the same with every version and without an answer: the autopilot does not wait for VERSION before it uses the modem, and never refuses a gateway because of it.
 
 ## 15. Monitor
 
