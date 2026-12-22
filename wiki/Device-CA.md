@@ -2,6 +2,8 @@
 
 The device CA signs the per-device client certificates used for MQTT over TLS. It lives on the owner's PC. The server receives only the root certificate and the issuing CA's CRL. Decided 2026-11-10, part of [blade-of-grass#51](https://github.com/rmx-lt/blade-of-grass/issues/51).
 
+The target is that the server signs these certificates, and a mower gets its own with a one-time code ([Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-time-code)). It is not built yet. This page describes how it works today; [blade-of-grass#168](https://github.com/rmx-lt/blade-of-grass/issues/168) changes it.
+
 The tool is `tools/device-ca/device-ca.ps1`. It shells out to `openssl` (on Windows, Git for Windows puts it on PATH). Keys are ECDSA P-256.
 
 ## 1. Two tiers
