@@ -129,6 +129,22 @@ Use these values as rough estimates.
 - **OE line with a pull-up:** the PWM board [keeps its last output](https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#outputs-at-power-on-and-when-the-master-stops) when the P4 stops, so the motors would keep running. The pull-up switches the outputs off whenever the P4 does not hold OE low.
 - **ALLCALL off:** after power-on, the PWM board also answers at [0x70](https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#allcall-address-0x70), the address of the hub. The firmware must switch this off each time the PWM board powers on.
 
+## GNSS module
+
+The module is a WTRTK-980 with a UM980 receiver ([hub, pins](https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#pins)). Positions and RTK corrections share one UART, the COM2 of the module: 115200 baud, 8N1.
+
+| WTRTK-980 | Signal | P4 board (JP1) |
+|---|---|---|
+| TX2 | UART RX of the P4 | GPIO4, pin 13 |
+| RX2 | UART TX of the P4 | GPIO5, pin 15 |
+| GND | Common GND | |
+| VCC | Plus rail of the breadboard, measured in the [allowed range](https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#supply-and-levels) of 3.4 to 5 V. Never the 3.3 V rail | |
+
+EN, PPS and COM1 are not connected. Pins 13 and 15 are the 7th and the 8th pin of the column at the board edge, counted from the red antenna. The place of the antenna is in the section Geometry.
+
+- **Why these pins:** after a reset, GPIO4 is an input, so it does not work against the output of the module. GPIO46 and GPIO47 are also free, but their supply pin is separate and can need a regulator that the firmware switches on.
+- **Verified on 2026-12-22:** the P4 asked the module for its version and got a complete answer, so both wires work. The module sends no positions by itself on COM2: the firmware must switch them on. The position is not tested yet.
+
 ## Why a modem bridge
 
 The first design (2026-10-22) kept LTE and MQTT on the T-SIM7600 and relayed messages to the P4. It was dropped on 2026-12-06: two firmwares that both talk MQTT, a relay protocol with its own acks and queues, and an identity on the modem board cost more than they gave.
