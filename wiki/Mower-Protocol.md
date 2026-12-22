@@ -1,8 +1,8 @@
 # Mower-Protocol
 
-The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
+The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, the direct link, how a mower gets its certificates, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
 
-**Contract version: 0.5.**
+**Contract version: 0.6.**
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
@@ -18,7 +18,9 @@ Changed on 2026-12-21, version 0.5 ([blade-of-grass#68](https://github.com/rmx-l
 
 Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway board which firmware it runs, with VERSION_GET and VERSION on the bridge link ([blade-of-grass#171](https://github.com/rmx-lt/blade-of-grass/issues/171), §14.3, §14.5). The messages between the mower and the server did not change.
 
-**Status:** this page is the target. The server receives and stores state, catalogues, telemetry and events of version 0.1; it does not yet send commands or serve chunk transfer under this contract ([rmx-server-app#92](https://github.com/rmx-lt/rmx-server-app/issues/92)). The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet.
+Changed on 2026-12-22, version 0.6: a mower gets its certificates from the server with a one-time code ([blade-of-grass#167](https://github.com/rmx-lt/blade-of-grass/issues/167)). §18 is new. The mower now serves one page without encryption, which shows the code (§17.1, §18.5). The first certificate does not come over USB any more (§17.2, §17.6). The MQTT messages did not change.
+
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
 
 ## Contents
 
@@ -39,12 +41,13 @@ Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway boar
 15. [Monitor](#15-monitor)
 16. [Metrics](#16-metrics)
 17. [Direct link (Wi-Fi)](#17-direct-link-wi-fi)
+18. [Certificates by one-time code](#18-certificates-by-one-time-code)
 
 ## 1. Roles
 
 | Part | Role |
 |---|---|
-| **Server** (rmx-server-app) | Owns maps and planning. Plans every path, keeps the draft border during recording, sends commands, stores telemetry. The only publisher of commands on MQTT. |
+| **Server** (rmx-server-app) | Owns maps and planning. Plans every path, keeps the draft border during recording, sends commands, stores telemetry, and gives the mowers their certificates (§18). The only publisher of commands on MQTT. |
 | **Gateway** (T-SIM7600 board) | The modem bridge: it copies the modem's bytes between the SIM7600G-H modem and the autopilot unchanged, and sets the modem pins and its LED when the autopilot asks (§14). It has no MQTT connection and holds no secrets. |
 | **Autopilot** (ESP32-P4 board) | Everything about the mower: positioning (RTK GNSS), drive motors, blade, battery. It also runs all of the communications: LTE through the gateway's modem (§14), the MQTT connection, the NTRIP client and firmware download, and the direct link for a phone through its C6 (§17). On MQTT the mower is one device: the autopilot's topics (§3). It holds no map and goes only where it is told. |
 
@@ -60,7 +63,7 @@ Hardware the contract assumes: drive motors with encoders, blade motor(s) with a
 
 ## 3. Topics
 
-A device's name is the CN of its client certificate ([Device-CA](Device-CA)): 1–32 characters of `[A-Za-z0-9_-]`. The broker forces the MQTT client id to the name and limits each device to `mower/<name>/#`, plus read access to `mower/status/server`. `status` cannot be a device name, because of that shared topic.
+A device's name is the CN of its client certificate ([Device-CA](Device-CA)): 1–32 characters of `[A-Za-z0-9_-]`. A name that is given with a one-time code is narrower (§18.4). The broker forces the MQTT client id to the name and limits each device to `mower/<name>/#`, plus read access to `mower/status/server`. `status` cannot be a device name, because of that shared topic.
 
 The mower is one device on MQTT, and its topics are `mower/<name>/…`. The gateway board has no MQTT connection.
 
@@ -199,7 +202,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 
 ```json
 {
-  "protocol": "0.5",
+  "protocol": "0.6",
   "boot": 57,
   "firmware": "0.1.0",
   "previous": null,
@@ -850,12 +853,12 @@ A phone or a laptop joins the mower's own Wi-Fi network, and the app at `https:/
 
 **DNS on the mower.** The mower answers DNS questions on its address, for a laptop without internet. It answers its own name, which is the name in the stored certificate, with `192.168.4.1`. It refuses every other name (`REFUSED`), so that the client asks another server.
 
-**No page.** The mower serves no page. Every address other than `/link` answers 404. There is no unencrypted link.
+**One page.** On port 443, every address other than `/link` answers 404. On port 80 the mower serves one page without encryption, `http://192.168.4.1/`. It shows the one-time code for the certificates and can do nothing else (§18.5). There is no unencrypted link: the page cannot control the mower.
 
 ### 17.2 Access
 
 - Each mower has its own Wi-Fi password of 12 to 63 characters, stored on the mower. It is never in a repository, a log or a message of this contract.
-- A mower without a stored password does not start the access point. A mower without a stored certificate does not open the link, and gets its first one over USB.
+- A mower without a stored password does not start the access point. A mower without a stored certificate opens the access point but not the link. It gets its certificate with a one-time code (§18).
 - The link has no login of its own: who knows the password can drive the mower and start the blade.
 - A browser names the page that opens a WebSocket in the header `Origin`. The mower refuses the link with status 403 when `Origin` is present and is not `https://app.rmx.lt`. This keeps other web pages on the same phone away from the mower. A client without `Origin`, such as a script, is accepted.
 
@@ -905,7 +908,7 @@ The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `cl
 
 ### 17.6 Certificate of the link
 
-The server renews the certificate of the mower, and the mower cannot reach the server for it. The app brings it: it compares `cert_until` with the end date of the certificate on the server, and sends the one from the server when that one ends later.
+The server renews the certificate of the direct link. While the certificate on the mower is still valid, the app brings the new one: it compares `cert_until` with the end date of the certificate on the server, and sends the one from the server when that one ends later.
 
 The new certificate is one text in PEM format: the private key first, then the certificate of the mower, then the intermediate certificates. The text has at most 8192 bytes. It goes to the mower in parts, because a message holds at most 4096 bytes (§17.3):
 
@@ -931,4 +934,145 @@ The new certificate is one text in PEM format: the private key first, then the c
 |---|---|
 | `bad_cert` | The text is not a usable certificate and key for this mower. `message` says which check failed |
 
-**First certificate.** A command over USB stores the same text, also for a mower whose certificate ended. It takes any name under `direct.rmx.lt`, and that name is then the name of the mower on the link.
+**First certificate.** A mower without a certificate, or with one that ended, cannot get one over this link, because a browser does not open it. It gets a new one with a one-time code (§18). The name in that certificate is then the name of the mower on the link.
+
+## 18. Certificates by one-time code
+
+A mower without valid certificates gets them from the server. The mower shows a one-time code on a small page on its Wi-Fi. A person who is logged in to the app enters the code and chooses the name of the mower. The mower asks the server until that is done, and then collects its certificates. The flow follows the device flow of [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628). It needs LTE: the phone carries only the code, never a certificate.
+
+| Certificate | Used for | Private key | Signed by |
+|---|---|---|---|
+| Login certificate | The MQTT connection to the server (§3). Its CN is the name of the mower | Made by the mower, ECDSA P-256. It never leaves the board | The server, with its signing certificate ([Device-CA](Device-CA)) |
+| Link certificate | The direct link (§17), for the name `<name>.direct.rmx.lt` | Made by the server, and sent together with the certificate | The public authority of the server, because browsers must trust it |
+
+How the app asks the server about a code and approves it is not part of this contract. It is in [Server-App](Server-App).
+
+### 18.1 When the mower asks
+
+- The mower needs certificates when one of the two is missing, or when one of them ended by the clock of the mower. It always gets both together.
+- When it needs certificates, a person asks for them by opening its page (§18.5). The mower then asks the server for a code. While the page stays open, a new code comes by itself after the old one ended.
+- After the mower got a code, it asks for the certificates until that code ended, also when the page is closed: on a phone, the person leaves the page to open the app.
+- Without an open page, the mower does not ask for a new code. The reason is mobile data: a link certificate that ended would otherwise cause requests every few seconds, day and night.
+- The mower needs the internet and a set clock (§4.1) first, because it checks the certificate of the server.
+
+### 18.2 Rules for both requests
+
+- The address of the server is `https://app.rmx.lt`. The mower checks the certificate and the name of the server. It does not follow a redirect.
+- Both requests are `POST` with a JSON object as the body and `Content-Type: application/json`. They need no login and carry no cookie.
+- The mower sends the header `Origin` with the address of the server, `https://app.rmx.lt`. The server refuses every `POST` without it (status 403).
+- Every answer of the two requests has `Cache-Control: no-store`. An answer has at most 16384 bytes.
+- An error has the form `{"code": "…", "message": "…"}`. Programs read the status and `code`, and `message` is text for people.
+
+| Status | `code` | When | What the mower does |
+|---|---|---|---|
+| 400 | `bad_request` | The body or the certificate request is not usable | Stops, shows `failed`. It asks again when a person opens the page again |
+| 404 | `not_found` | Only §18.4: the code ended, or the server does not know it | Forgets the code. It asks for a new one if the page is open |
+| 429 | `too_many_requests` | Too many requests. The header `Retry-After` has the seconds to wait | Waits for that time, then sends the same request again |
+| other, or no answer within 15 s | | The server or the connection has a problem | Sends the same request again after 5 s. The wait doubles each time, up to 60 s |
+
+Example of an error:
+
+```json
+{ "code": "not_found", "message": "this code is not valid any more" }
+```
+
+### 18.3 Ask for a code
+
+`POST /api/mower-codes`
+
+```json
+{ "csr": "-----BEGIN CERTIFICATE REQUEST-----\n…\n-----END CERTIFICATE REQUEST-----\n" }
+```
+
+`csr` is a certificate request (PKCS#10) in PEM format, at most 2048 characters. Its key is ECDSA P-256, and it is signed with SHA-256 by that key. The signature proves that the mower has the private key. The server uses only the public key: it ignores the subject and every extension, because the person chooses the name.
+
+Answer 200:
+
+```json
+{
+  "device_code": "kP3vX0c9T1mQ7yLr5uZbN8wEoH2sJdGfA6iVtRnCx4M",
+  "user_code": "WDJB-MJHT",
+  "link": "https://app.rmx.lt/approve#WDJB-MJHT",
+  "expires_in": 900,
+  "interval": 5
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `device_code` | The secret of the mower for §18.4: 32 random bytes in base64url without padding, 43 characters. Who has it can collect a private key, so it is never on the page, in a log or in a message for people. The server stores only its hash |
+| `user_code` | The one-time code for the person: 8 random letters from `BCDFGHJKLMNPQRSTVWXZ`, with a `-` in the middle. There are no vowels, so no words, and no digits that look like letters |
+| `link` | The page of the app with the code in it. The code is behind the `#`, so the browser does not send it to a server and it is in no server log |
+| `expires_in` | How long a person can approve the code, in seconds: 900 (15 minutes) |
+| `interval` | The time between two requests of §18.4, in seconds |
+
+- Each request gives a new code. The older codes of the same key end at once.
+- If the answer is lost, the mower asks again and gets another code.
+- The app accepts the code in upper or lower case, with or without the `-` and spaces.
+- The code alone gives nothing: only a logged-in person can approve it. The link fills in the code and never approves by itself.
+- The server slows down a person or an address that tries many codes.
+
+### 18.4 Collect the certificates
+
+`POST /api/mower-codes/collect`, every `interval` seconds:
+
+```json
+{ "device_code": "kP3vX0c9T1mQ7yLr5uZbN8wEoH2sJdGfA6iVtRnCx4M" }
+```
+
+Answer 202, nobody approved the code yet:
+
+```json
+{ "state": "waiting" }
+```
+
+Answer 200, the code is approved:
+
+```json
+{
+  "name": "mower-01",
+  "login_cert": "-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n",
+  "link_cert": "-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | The name of the mower that the person chose |
+| `login_cert` | The login certificate, then the signing certificate of the server. PEM, at most 4096 bytes |
+| `link_cert` | The text of §17.6: the private key, the link certificate, then the intermediate certificates. PEM, at most 8192 bytes |
+
+- **The name** has 1 to 32 characters of `[a-z0-9-]` and does not begin or end with `-`. This is narrower than §3, because the name is also a DNS name. `app`, `events` and `status` are not allowed ([Device-CA](Device-CA)).
+- **One use.** A code can be approved once. The approval works only when the server has both certificates. If it does not, the person sees why, and the code stays valid.
+- **Lost answer.** After the approval, the same request gives the same certificates again for 15 minutes. After that the answer is 404. So the mower can ask again after a lost answer, and nobody has to approve twice.
+- The mower asks until it gets 200, 400 or 404. It does not stop by itself when `expires_in` is over, because the approval can come in the last second.
+- The mower keeps `device_code` only in memory. After a restart it needs a new code.
+
+**Before it stores them**, the mower checks:
+
+1. It can read `login_cert`, the certificate fits its own key, and the CN is `name`.
+2. It can read `link_cert`, the key fits the certificate, and the certificate is for `<name>.direct.rmx.lt`.
+3. Neither of the two certificates ended.
+
+Only when all checks pass, the mower replaces both old certificates, together. If a check fails, it stores nothing, the old certificates stay, and the page shows `failed`.
+
+**After it stored them**, the mower connects to the server with the login certificate, and the direct link uses the link certificate from the next connection. No restart is necessary. The name of the Wi-Fi network (§17.1) changes only at the next start, so the phone stays connected and can read the result.
+
+The certificates stay after new firmware. No key is in a log, an event, a command or on the page.
+
+### 18.5 The page of the mower
+
+`http://192.168.4.1/` on the Wi-Fi of the mower, port 80. The network opens without a certificate, so that a person can reach this page.
+
+| State | When | The page shows |
+|---|---|---|
+| `no internet` | The mower needs certificates, and it has no internet, no set clock or no answer from the server | That the mower waits for the internet |
+| `waiting` | The mower has a code | The code, `link` as a link, and how many minutes the code is still valid |
+| `done` | Both certificates are stored and valid | The name of the mower, and that the app can connect now |
+| `failed` | The server refused the request, or a check of §18.4 failed | What failed, and that opening the page again starts a new try |
+
+- The page loads itself again every 5 s while it is open. That is also how the mower knows that it is open: a load within the last 15 s. In the state `failed` the page stops loading itself, so the next load comes from a person and starts a new try.
+- When the internet is lost while a code is valid, the page keeps the code and also says that there is no internet.
+- The page can do nothing else. It has no field, no button and no command, and it shows no measurement, no key and no `device_code`. `GET /` is the only request on port 80. Every other address answers 404, and every other method 405.
+- The page is not encrypted, because the browser has no certificate to trust yet. The Wi-Fi has a password, and the code alone gives nothing without a login in the app.
+- The phone opens `link` over its mobile internet, which it keeps on this Wi-Fi (§17.1). A person with a laptop types the code into the app on another device.
