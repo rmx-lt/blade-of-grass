@@ -1,60 +1,51 @@
 <#
 .SYNOPSIS
-  Two-tier device CA for Blade of Grass client certificates. wiki Device-CA.
+  The offline root key of the device CA. wiki Device-CA.
 
 .DESCRIPTION
-  Shells out to openssl (Git for Windows is fine). Creates an offline root and
-  an issuing CA, signs device CSRs, and writes the issuing CA's CRL.
+  Shells out to openssl (Git for Windows is fine). init creates the root key.
+  sign-server signs the request of the server for its signing certificate. The
+  server signs the certificates of the mowers, not this tool.
 
-  The root key and the issuing key have different passphrases. init asks for
-  both. sign, revoke, and crl ask only for the issuing passphrase. Each one is
-  handed to the openssl child process and is never written to a file, the
-  repo, or the log. -PassFile (issuing) and -RootPassFile (root) are for the
-  automated test: do not use them for the real CA.
+  You type the root passphrase. It goes to the openssl child process and is
+  never written to a file, the repo, or the log. -RootPassFile is for the
+  automated test and does not work with the default CA directory.
 
 .EXAMPLE
   pwsh -File tools/device-ca/device-ca.ps1 init
 
 .EXAMPLE
-  pwsh -File tools/device-ca/device-ca.ps1 sign C:\csr\mower-01.csr
-
-.EXAMPLE
-  pwsh -File tools/device-ca/device-ca.ps1 revoke 01
-
-.EXAMPLE
-  pwsh -File tools/device-ca/device-ca.ps1 crl
+  pwsh -File tools/device-ca/device-ca.ps1 sign-server C:\csr\rmx-server-issuing.csr.pem
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('init', 'sign', 'revoke', 'crl')]
+    [ValidateSet('init', 'sign-server')]
     [string]$Command,
 
+    # sign-server: the request of the server.
     [Parameter(Position = 1)]
-    [string]$Argument,
+    [string]$Request,
 
     [string]$CaDir = (Join-Path $env:USERPROFILE '.rmx-device-ca'),
 
+    # Where sign-server writes the certificate. Default: next to the request.
     [string]$OutDir,
 
-    # Test only. Issuing-key passphrase file. Never use this for the real CA.
-    [string]$PassFile,
-
-    # Test only. Root-key passphrase file, used by init. Never use this for the real CA.
+    # Test only. Root-key passphrase file. Refused for the default CA directory.
     [string]$RootPassFile,
 
     [int]$RootDays = 7300,
-    [int]$IssuingDays = 3650,
-    [int]$DeviceDays = 3650,
-    [int]$CrlDays = 3650
+    [int]$ServerDays = 3650
 )
 
 $ErrorActionPreference = 'Stop'
 
+$DefaultCaDir = Join-Path $env:USERPROFILE '.rmx-device-ca'
 $RootCn = 'RMX Device Root CA'
-$IssuingCn = 'RMX Device Issuing CA'
-$CnPattern = '^[A-Za-z0-9_-]{1,32}$'
-$ReservedCns = @('app', 'events', 'status')
+# rmx-server-app accepts only this subject (internal/deviceca).
+$ServerCn = 'RMX Server Issuing CA'
+$ServerCertName = 'rmx-server-issuing.pem'
 
 function Write-Err([string]$Message) {
     [Console]::Error.WriteLine($Message)
@@ -71,10 +62,6 @@ function Find-OpenSsl {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
     }
     throw 'openssl was not found. Install Git for Windows or put openssl on PATH.'
-}
-
-function ConvertTo-OpenSslPath([string]$Path) {
-    return ([IO.Path]::GetFullPath($Path) -replace '\\', '/')
 }
 
 function Protect-Directory([string]$Path) {
@@ -96,40 +83,28 @@ function Assert-CaDirOutsideRepo([string]$Path) {
     }
 }
 
-function Read-Passphrase {
-    param(
-        [Parameter(Mandatory)][string]$Label,
-        [string]$File,
-        [string]$FileFlag,
-        [bool]$Confirm
-    )
-    if ($File) {
-        Write-Err "$FileFlag is for tests only. Do not store a real CA passphrase in a file."
-        if (-not (Test-Path -LiteralPath $File)) { throw "$FileFlag file not found: $File" }
-        $text = [IO.File]::ReadAllText($File) -replace '[\r\n]+$', ''
-        if ([string]::IsNullOrEmpty($text)) { throw "$FileFlag is empty." }
-        return $text
-    }
-    $first = Read-Host -AsSecureString $Label
-    $plain = ConvertFrom-SecureStringPlain $first
-    if ([string]::IsNullOrEmpty($plain)) { throw "$Label is required." }
-    if ($Confirm) {
-        $second = Read-Host -AsSecureString "Confirm $Label"
-        $again = ConvertFrom-SecureStringPlain $second
-        if ($plain -cne $again) {
-            $plain = $null
-            $again = $null
-            throw "$Label did not match."
-        }
-        $again = $null
-    }
-    return $plain
-}
-
 function ConvertFrom-SecureStringPlain([Security.SecureString]$Secure) {
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
     try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+
+function Read-RootPassphrase([bool]$Confirm) {
+    $label = 'Root CA passphrase'
+    if ($RootPassFile) {
+        if ([IO.Path]::GetFullPath($CaDir).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($DefaultCaDir)) {
+            throw '-RootPassFile is for tests only. Type the passphrase of the real CA.'
+        }
+        $text = [IO.File]::ReadAllText($RootPassFile) -replace '[\r\n]+$', ''
+        if ([string]::IsNullOrEmpty($text)) { throw '-RootPassFile is empty.' }
+        return $text
+    }
+    $plain = ConvertFrom-SecureStringPlain (Read-Host -AsSecureString $label)
+    if ([string]::IsNullOrEmpty($plain)) { throw "$label is required." }
+    if ($Confirm -and $plain -cne (ConvertFrom-SecureStringPlain (Read-Host -AsSecureString "Confirm $label"))) {
+        throw "$label did not match."
+    }
+    return $plain
 }
 
 function Invoke-OpenSsl {
@@ -171,86 +146,22 @@ function Assert-OpenSsl($Result, [string]$What) {
     }
 }
 
-function Get-CaPaths([string]$Root) {
-    $db = Join-Path $Root 'db'
+function Get-CaPaths {
+    $root = [IO.Path]::GetFullPath($CaDir)
     return [pscustomobject]@{
-        Root        = $Root
-        Config      = Join-Path $Root 'openssl.cnf'
-        RootCert    = Join-Path $Root 'root.pem'
-        IssuingCert = Join-Path $Root 'issuing.pem'
-        Crl         = Join-Path $Root 'crl.pem'
-        Private     = Join-Path $Root 'private'
-        RootKey     = Join-Path $Root 'private\root.key.pem'
-        IssuingKey  = Join-Path $Root 'private\issuing.key.pem'
-        Db          = $db
-        Index       = Join-Path $db 'index.txt'
-        NewCerts    = Join-Path $db 'newcerts'
-        RootSerial  = Join-Path $db 'root.srl'
+        Root     = $root
+        RootCert = Join-Path $root 'root.pem'
+        Private  = Join-Path $root 'private'
+        RootKey  = Join-Path $root 'private\root.key.pem'
     }
 }
 
-function Assert-CaReady($Paths) {
-    foreach ($file in @($Paths.RootCert, $Paths.IssuingCert, $Paths.IssuingKey, $Paths.Config, $Paths.Index)) {
-        if (-not (Test-Path -LiteralPath $file)) {
-            throw "CA is not initialised in $($Paths.Root) (missing $file). Run init first."
-        }
-    }
-}
-
-function Write-CaConfig($Paths) {
-    $db = ConvertTo-OpenSslPath $Paths.Db
-    $cert = ConvertTo-OpenSslPath $Paths.IssuingCert
-    $key = ConvertTo-OpenSslPath $Paths.IssuingKey
-    $crl = ConvertTo-OpenSslPath $Paths.Crl
-    $text = @"
-# Generated by tools/device-ca/device-ca.ps1. wiki Device-CA §2.
-# Paths point at this CA directory. The private keys stay in private/.
-
-[ ca ]
-default_ca = issuing
-
-[ issuing ]
-dir              = $db
-database         = `$dir/index.txt
-new_certs_dir    = `$dir/newcerts
-certificate      = $cert
-private_key      = $key
-serial           = `$dir/serial
-crlnumber        = `$dir/crlnumber
-crl              = $crl
-crl_extensions   = crl_ext
-default_crl_days = $CrlDays
-default_md       = sha256
-default_days     = $DeviceDays
-policy           = device_policy
-unique_subject   = yes
-copy_extensions  = none
-x509_extensions  = device_ext
-
-[ device_policy ]
-commonName             = supplied
-countryName            = optional
-stateOrProvinceName    = optional
-localityName           = optional
-organizationName       = optional
-organizationalUnitName = optional
-emailAddress           = optional
-
-[ device_ext ]
-basicConstraints       = critical,CA:FALSE
-keyUsage               = critical,digitalSignature
-extendedKeyUsage       = clientAuth
-subjectKeyIdentifier   = hash
-authorityKeyIdentifier = keyid,issuer
-
-[ crl_ext ]
-authorityKeyIdentifier = keyid:always
-
+# The extensions of both certificates, in a file outside the CA directory.
+function Write-CaConfig([string]$Path) {
+    $text = @'
 [ req ]
 distinguished_name = req_dn
 prompt             = no
-string_mask        = utf8only
-default_md         = sha256
 
 [ req_dn ]
 commonName = unused
@@ -260,307 +171,155 @@ basicConstraints     = critical,CA:TRUE,pathlen:1
 keyUsage             = critical,keyCertSign,cRLSign
 subjectKeyIdentifier = hash
 
-[ v3_issuing ]
+[ v3_server ]
 basicConstraints       = critical,CA:TRUE,pathlen:0
 keyUsage               = critical,keyCertSign,cRLSign
 subjectKeyIdentifier   = hash
-authorityKeyIdentifier = keyid:always,issuer
-"@
-    $utf8 = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($Paths.Config, $text.Replace("`r`n", "`n"), $utf8)
+authorityKeyIdentifier = keyid:always
+'@
+    [IO.File]::WriteAllText($Path, $text.Replace("`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
 }
 
-function Write-TextFile([string]$Path, [string]$Content) {
-    $utf8 = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($Path, $Content, $utf8)
+function New-WorkDirectory {
+    $path = Join-Path ([IO.Path]::GetTempPath()) ('rmx-device-ca-' + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Path $path | Out-Null
+    return $path
 }
 
-function New-EncryptedKey([string]$Path, [string]$Passphrase, [string]$WorkingDirectory) {
-    $result = Invoke-OpenSsl -WorkingDirectory $WorkingDirectory -Passphrase $Passphrase -ArgumentList @(
-        'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256',
-        '-aes-256-cbc', '-pass', 'env:RMX_DEVICE_CA_PASS', '-out', $Path
-    )
-    Assert-OpenSsl $result "generate key $Path"
-}
-
-function Get-CsrCommonName([string]$CsrPath) {
-    $result = Invoke-OpenSsl -ArgumentList @('req', '-in', $CsrPath, '-noout', '-verify', '-subject', '-nameopt', 'RFC2253')
-    if ($result.ExitCode -ne 0) {
-        $detail = ($result.StdErr + $result.StdOut).Trim()
-        throw "Cannot read CSR ($detail)."
+# Throws unless the file is exactly the request that the server makes. Returns
+# the SHA-256 of its public key.
+function Assert-ServerRequest([string]$Path) {
+    $pem = [IO.File]::ReadAllText($Path).Trim()
+    if ($pem -notmatch '\A-----BEGIN CERTIFICATE REQUEST-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE REQUEST-----\z') {
+        throw 'Refusing the request: the file must hold one certificate request in PEM format and nothing else.'
     }
-    $blob = ($result.StdOut + "`n" + $result.StdErr)
-    if ($blob -notmatch 'verify OK') { throw 'CSR signature did not verify.' }
-    $subjectLine = ($blob -split '\r?\n' | Where-Object { $_ -match 'CN=' } | Select-Object -First 1)
-    if (-not $subjectLine) { throw 'CSR has no CN.' }
-    $subject = ($subjectLine -replace '^subject=', '').Trim()
-    $names = @()
-    foreach ($part in ($subject -split '(?<!\\),')) {
-        $part = $part.Trim()
-        if ($part -match '^CN=(.*)$') { $names += $Matches[1] }
+    $verify = Invoke-OpenSsl -ArgumentList @('req', '-in', $Path, '-noout', '-verify', '-subject', '-nameopt', 'RFC2253')
+    $lines = ($verify.StdOut + "`n" + $verify.StdErr) -split '\r?\n'
+    # Some versions of openssl exit with 0 when the signature is wrong.
+    if ($verify.ExitCode -ne 0 -or -not ($lines -match 'verify OK$')) {
+        throw 'Refusing the request: its signature is wrong, or it is not readable.'
     }
-    if ($names.Count -ne 1) { throw "CSR must contain exactly one CN (found $($names.Count))." }
-    return $names[0]
-}
-
-function Assert-DeviceCsr([string]$CsrPath) {
-    $cn = Get-CsrCommonName $CsrPath
-    if ($cn -notmatch $CnPattern) {
-        Write-Err "Refusing CSR: CN '$cn' does not match $CnPattern (the device-name rule)."
-        exit 2
+    $subject = @($lines -match '^subject=')[0] -replace '^subject=\s*', ''
+    if ($subject -cne "CN=$ServerCn") {
+        throw "Refusing the request: the subject is '$subject', it must be 'CN=$ServerCn'."
     }
-    # The broker uses the CN as the username (use_identity_as_username), so a
-    # CN equal to the server login `app` would get its ACL (all of mower/#),
-    # and status/events would collide with the shared topic mower/status/server
-    # and the removed mower/events/# name (wiki Device-CA).
-    if ($ReservedCns -contains $cn.ToLowerInvariant()) {
-        Write-Err "Refusing CSR: CN '$cn' is reserved (server login or shared topic name)."
-        exit 2
+    $text = Invoke-OpenSsl -ArgumentList @('req', '-in', $Path, '-noout', '-text')
+    Assert-OpenSsl $text 'read the request'
+    if ($text.StdOut -notmatch '(?m)^\s*ASN1 OID: prime256v1\s*$') {
+        throw 'Refusing the request: the key must be ECDSA P-256.'
     }
-    $text = Invoke-OpenSsl -ArgumentList @('req', '-in', $CsrPath, '-noout', '-text')
-    Assert-OpenSsl $text 'read CSR key'
-    if ($text.StdOut -notmatch 'prime256v1') {
-        Write-Err "Refusing CSR: CN '$cn' must use an ECDSA P-256 key (prime256v1)."
-        exit 2
+    if ($text.StdOut -notmatch '(?m)^\s*Signature Algorithm: ecdsa-with-SHA256\s*$') {
+        throw 'Refusing the request: the signature must be ECDSA with SHA-256.'
     }
-    return $cn
-}
-
-function Get-CertificateEnd([string]$CertPath) {
-    $result = Invoke-OpenSsl -ArgumentList @('x509', '-in', $CertPath, '-noout', '-enddate')
-    Assert-OpenSsl $result 'read certificate end date'
-    $line = ($result.StdOut.Trim() -split '\r?\n' | Select-Object -First 1)
-    if ($line -notmatch '^notAfter=(.+)$') { throw "Unexpected end date line: $line" }
-    $raw = ($Matches[1].Trim() -replace '\s+', ' ')
-    $parsed = [DateTime]::ParseExact(
-        $raw,
-        'MMM d HH:mm:ss yyyy GMT',
-        [Globalization.CultureInfo]::InvariantCulture,
-        [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
-    return $parsed
-}
-
-function Get-DeviceDays([string]$IssuingCert) {
-    $end = Get-CertificateEnd $IssuingCert
-    $remaining = [int][Math]::Floor(($end - [DateTime]::UtcNow).TotalDays) - 1
-    $days = [Math]::Min($DeviceDays, $remaining)
-    if ($days -lt 1) { throw 'The issuing CA expires too soon to sign a device certificate.' }
-    return $days
-}
-
-function Write-Chain([string]$DeviceCert, [string]$IssuingCert, [string]$ChainPath) {
-    $leaf = [IO.File]::ReadAllText($DeviceCert)
-    $issuer = [IO.File]::ReadAllText($IssuingCert)
-    if (-not $leaf.EndsWith("`n")) { $leaf += "`n" }
-    $utf8 = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($ChainPath, $leaf + $issuer, $utf8)
-}
-
-function Update-Crl($Paths, [string]$Passphrase) {
-    $result = Invoke-OpenSsl -WorkingDirectory $Paths.Root -Passphrase $Passphrase -ArgumentList @(
-        'ca', '-config', $Paths.Config, '-gencrl', '-crldays', "$CrlDays",
-        '-out', $Paths.Crl, '-passin', 'env:RMX_DEVICE_CA_PASS'
-    )
-    Assert-OpenSsl $result 'generate CRL'
-}
-
-function Get-IssuedSerial($Paths, [string]$CommonName) {
-    $rows = @(Get-IndexRows $Paths)
-    $pattern = '(^|/)' + [regex]::Escape("CN=$CommonName") + '($|/)'
-    $match = $rows | Where-Object { $_.Status -eq 'V' -and $_.Subject -match $pattern } | Select-Object -Last 1
-    if (-not $match) { throw "Signed $CommonName but it is not a valid row in the CA index." }
-    return $match.Serial
-}
-
-function Get-IndexRows($Paths) {
-    $rows = @()
-    foreach ($line in [IO.File]::ReadAllLines($Paths.Index)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        $fields = $line -split "`t", 6
-        if ($fields.Count -lt 6) { continue }
-        $rows += [pscustomobject]@{
-            Status  = $fields[0]
-            Expiry  = $fields[1]
-            Revoked = $fields[2]
-            Serial  = $fields[3]
-            File    = $fields[4]
-            Subject = $fields[5]
-        }
+    # openssl 3.2 prints the title "Requested Extensions" also when there are none.
+    if ($text.StdOut -notmatch 'Attributes:\s+\(none\)\s+(Requested Extensions:\s+)?Signature Algorithm:') {
+        throw 'Refusing the request: it asks for extensions, and the request of the server has none.'
     }
-    return $rows
+    return Get-KeyFingerprint 'req' $Path
 }
 
-function Resolve-RevokeCert($Paths, [string]$SerialOrCert) {
-    if (Test-Path -LiteralPath $SerialOrCert) {
-        return [IO.Path]::GetFullPath($SerialOrCert)
-    }
-    $want = ($SerialOrCert -replace '^(?i)0x', '').Trim()
-    $rows = @(Get-IndexRows $Paths)
-    $match = $rows | Where-Object { $_.Serial -eq $want -or ($_.Serial.TrimStart('0') -eq $want.TrimStart('0') -and $_.Serial -match '^[0-9A-Fa-f]+$' -and $want -match '^[0-9A-Fa-f]+$') } | Select-Object -Last 1
-    if (-not $match) { throw "No issued certificate for serial '$SerialOrCert'." }
-    if ($match.Status -eq 'R') {
-        return [pscustomobject]@{ Already = $true; Serial = $match.Serial }
-    }
-    $fileName = $match.Serial + '.pem'
-    $path = Join-Path $Paths.NewCerts $fileName
-    if (-not (Test-Path -LiteralPath $path)) { throw "Index lists serial $($match.Serial) but $path is missing." }
-    return [pscustomobject]@{ Already = $false; Path = $path; Serial = $match.Serial }
+function Get-KeyFingerprint([string]$Kind, [string]$Path) {
+    $key = Invoke-OpenSsl -ArgumentList @($Kind, '-in', $Path, '-noout', '-pubkey')
+    Assert-OpenSsl $key 'read the public key'
+    $der = [Convert]::FromBase64String(($key.StdOut -replace '-----[A-Z ]+-----|\s', ''))
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der)).ToLowerInvariant()
 }
 
-function Initialize-Ca([string]$RootPassphrase, [string]$IssuingPassphrase) {
+function Initialize-Ca {
     Assert-CaDirOutsideRepo $CaDir
     if ($RootDays -lt 2) { throw '-RootDays must be at least 2.' }
-    if ($IssuingDays -ge $RootDays) { throw '-IssuingDays must be shorter than -RootDays so the issuing certificate expires first.' }
-    if ($DeviceDays -lt 1 -or $CrlDays -lt 1) { throw '-DeviceDays and -CrlDays must be at least 1.' }
-    if (Test-Path -LiteralPath (Join-Path $CaDir 'private\root.key.pem')) {
-        throw "A CA already exists in $CaDir. Refusing to overwrite it."
+    $paths = Get-CaPaths
+    if (Test-Path -LiteralPath $paths.RootKey) {
+        throw "A CA already exists in $($paths.Root). Refusing to overwrite it."
     }
-    New-Item -ItemType Directory -Path $CaDir -Force | Out-Null
-    Protect-Directory $CaDir
-    $paths = Get-CaPaths $CaDir
+    $passphrase = Read-RootPassphrase -Confirm $true
+    New-Item -ItemType Directory -Path $paths.Root -Force | Out-Null
+    Protect-Directory $paths.Root
     New-Item -ItemType Directory -Path $paths.Private -Force | Out-Null
-    New-Item -ItemType Directory -Path $paths.Db -Force | Out-Null
-    New-Item -ItemType Directory -Path $paths.NewCerts -Force | Out-Null
     Protect-Directory $paths.Private
-    Write-TextFile $paths.Index ''
-    Write-TextFile (Join-Path $paths.Db 'index.txt.attr') "unique_subject = yes`n"
-    Write-TextFile (Join-Path $paths.Db 'serial') "01`n"
-    Write-TextFile (Join-Path $paths.Db 'crlnumber') "01`n"
-    Write-CaConfig $paths
-
-    New-EncryptedKey $paths.RootKey $RootPassphrase $paths.Root
-    $root = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $RootPassphrase -ArgumentList @(
-        'req', '-new', '-x509', '-key', $paths.RootKey, '-passin', 'env:RMX_DEVICE_CA_PASS',
-        '-out', $paths.RootCert, '-days', "$RootDays", '-sha256',
-        '-subj', "/CN=$RootCn", '-config', $paths.Config, '-extensions', 'v3_root'
-    )
-    Assert-OpenSsl $root 'create root certificate'
-
-    New-EncryptedKey $paths.IssuingKey $IssuingPassphrase $paths.Root
-    $csr = Join-Path $paths.Db 'issuing.csr.pem'
-    $request = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $IssuingPassphrase -ArgumentList @(
-        'req', '-new', '-key', $paths.IssuingKey, '-passin', 'env:RMX_DEVICE_CA_PASS',
-        '-out', $csr, '-sha256', '-subj', "/CN=$IssuingCn"
-    )
-    Assert-OpenSsl $request 'create issuing CSR'
-    $issued = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $RootPassphrase -ArgumentList @(
-        'x509', '-req', '-in', $csr, '-CA', $paths.RootCert, '-CAkey', $paths.RootKey,
-        '-passin', 'env:RMX_DEVICE_CA_PASS', '-CAserial', $paths.RootSerial, '-CAcreateserial',
-        '-out', $paths.IssuingCert, '-days', "$IssuingDays", '-sha256',
-        '-extfile', $paths.Config, '-extensions', 'v3_issuing'
-    )
-    Assert-OpenSsl $issued 'sign issuing CA'
-    Remove-Item -LiteralPath $csr -Force
-    Update-Crl $paths $IssuingPassphrase
-
+    $work = New-WorkDirectory
+    try {
+        $config = Join-Path $work 'openssl.cnf'
+        Write-CaConfig $config
+        Assert-OpenSsl (Invoke-OpenSsl -Passphrase $passphrase -ArgumentList @(
+                'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256',
+                '-aes-256-cbc', '-pass', 'env:RMX_DEVICE_CA_PASS', '-out', $paths.RootKey)) 'generate the root key'
+        Assert-OpenSsl (Invoke-OpenSsl -Passphrase $passphrase -ArgumentList @(
+                'req', '-new', '-x509', '-key', $paths.RootKey, '-passin', 'env:RMX_DEVICE_CA_PASS',
+                '-out', $paths.RootCert, '-days', "$RootDays", '-sha256',
+                '-subj', "/CN=$RootCn", '-config', $config, '-extensions', 'v3_root')) 'create the root certificate'
+    }
+    finally { Remove-Item -LiteralPath $work -Recurse -Force }
     Write-Output "Root certificate: $($paths.RootCert)"
-    Write-Output "Issuing certificate: $($paths.IssuingCert)"
-    Write-Output "CRL: $($paths.Crl)"
-    Write-Output "Private keys stay in $($paths.Private)"
+    Write-Output "The root key stays in $($paths.Private)"
 }
 
-function Sign-Device([string]$Passphrase) {
-    if ([string]::IsNullOrWhiteSpace($Argument)) { throw 'sign needs a CSR path.' }
-    if (-not (Test-Path -LiteralPath $Argument)) { throw "CSR not found: $Argument" }
-    $csr = [IO.Path]::GetFullPath($Argument)
+# Reads the CA directory and writes nothing into it.
+function Sign-Server {
+    if ([string]::IsNullOrWhiteSpace($Request)) { throw 'sign-server needs the path of the request.' }
+    if (-not (Test-Path -LiteralPath $Request -PathType Leaf)) { throw "Request not found: $Request" }
+    if ($ServerDays -lt 1) { throw '-ServerDays must be at least 1.' }
+    $requestPath = (Resolve-Path -LiteralPath $Request).ProviderPath
     Assert-CaDirOutsideRepo $CaDir
-    $paths = Get-CaPaths ([IO.Path]::GetFullPath($CaDir))
-    Assert-CaReady $paths
-    $cn = Assert-DeviceCsr $csr
-    $days = Get-DeviceDays $paths.IssuingCert
-    $destDir = if ($OutDir) { [IO.Path]::GetFullPath($OutDir) } else { [IO.Path]::GetDirectoryName($csr) }
-    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
-    $base = [IO.Path]::GetFileNameWithoutExtension($csr)
-    $deviceCert = Join-Path $destDir "$base.device.pem"
-    $chain = Join-Path $destDir "$base.chain.pem"
-    $signed = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $Passphrase -ArgumentList @(
-        'ca', '-config', $paths.Config, '-in', $csr, '-out', $deviceCert,
-        '-batch', '-notext', '-days', "$days", '-md', 'sha256',
-        '-passin', 'env:RMX_DEVICE_CA_PASS'
-    )
-    Assert-OpenSsl $signed "sign $cn"
-    Write-Chain $deviceCert $paths.IssuingCert $chain
-    $serial = Get-IssuedSerial $paths $cn
-    Write-Output "Serial: $serial"
-    Write-Output "CN: $cn"
-    Write-Output "Days: $days"
-    Write-Output "Device certificate: $deviceCert"
-    Write-Output "Chain: $chain"
-}
+    $paths = Get-CaPaths
+    foreach ($file in @($paths.RootCert, $paths.RootKey)) {
+        if (-not (Test-Path -LiteralPath $file)) { throw "There is no root CA in $($paths.Root) (missing $file)." }
+    }
+    $key = Assert-ServerRequest $requestPath
+    $root = Invoke-OpenSsl -ArgumentList @('x509', '-in', $paths.RootCert, '-noout', '-subject', '-nameopt', 'RFC2253', '-fingerprint', '-sha256', '-checkend', "$($ServerDays * 86400)")
+    if ($root.ExitCode -ne 0) { throw "The root certificate is not readable, or it ends in less than $ServerDays days. The certificate of the server must end first." }
+    $rootLines = $root.StdOut -split '\r?\n'
+    $destination = Join-Path $(if ($OutDir) { [IO.Path]::GetFullPath($OutDir) } else { [IO.Path]::GetDirectoryName($requestPath) }) $ServerCertName
 
-function Revoke-Device([string]$Passphrase) {
-    if ([string]::IsNullOrWhiteSpace($Argument)) { throw 'revoke needs a serial or a certificate path.' }
-    Assert-CaDirOutsideRepo $CaDir
-    $paths = Get-CaPaths ([IO.Path]::GetFullPath($CaDir))
-    Assert-CaReady $paths
-    $target = Resolve-RevokeCert $paths $Argument
-    if ($target -is [string]) {
-        $revoked = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $Passphrase -ArgumentList @(
-            'ca', '-config', $paths.Config, '-revoke', $target, '-batch',
-            '-passin', 'env:RMX_DEVICE_CA_PASS'
-        )
-        Assert-OpenSsl $revoked 'revoke certificate'
-        Write-Output "Revoked certificate: $target"
-    }
-    elseif ($target.Already) {
-        Write-Output "Serial $($target.Serial) is already revoked."
-    }
-    else {
-        $revoked = Invoke-OpenSsl -WorkingDirectory $paths.Root -Passphrase $Passphrase -ArgumentList @(
-            'ca', '-config', $paths.Config, '-revoke', $target.Path, '-batch',
-            '-passin', 'env:RMX_DEVICE_CA_PASS'
-        )
-        Assert-OpenSsl $revoked "revoke serial $($target.Serial)"
-        Write-Output "Revoked serial: $($target.Serial)"
-    }
-    Update-Crl $paths $Passphrase
-    Write-Output "CRL: $($paths.Crl)"
-}
+    Write-Output 'You sign this request:'
+    Write-Output "  File:        $requestPath"
+    Write-Output "  Subject:     CN=$ServerCn"
+    Write-Output "  Key:         ECDSA P-256, SHA-256 $key"
+    Write-Output "  Signature:   correct"
+    Write-Output 'With this root:'
+    Write-Output "  Subject:     $(@($rootLines -match '^subject=')[0] -replace '^subject=\s*', '')"
+    Write-Output "  SHA-256:     $(@($rootLines -match 'Fingerprint=')[0] -replace '^.*Fingerprint=', '')"
+    Write-Output 'The certificate lets the server sign and revoke certificates of mowers, but no other CA.'
+    Write-Output "  Valid until: $([DateTime]::UtcNow.AddDays($ServerDays).ToString('yyyy-MM-dd')) ($ServerDays days)"
+    Write-Output "  File:        $destination"
+    Write-Output 'Type the root passphrase to sign, or press Ctrl+C to stop.'
 
-function Export-Crl([string]$Passphrase) {
-    Assert-CaDirOutsideRepo $CaDir
-    $paths = Get-CaPaths ([IO.Path]::GetFullPath($CaDir))
-    Assert-CaReady $paths
-    Update-Crl $paths $Passphrase
-    Write-Output "CRL: $($paths.Crl)"
+    $passphrase = Read-RootPassphrase -Confirm $false
+    $work = New-WorkDirectory
+    try {
+        $config = Join-Path $work 'openssl.cnf'
+        $new = Join-Path $work 'new.pem'
+        Write-CaConfig $config
+        $serial = '0x4' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16)).Substring(1)
+        Assert-OpenSsl (Invoke-OpenSsl -Passphrase $passphrase -ArgumentList @(
+                'x509', '-req', '-in', $requestPath, '-CA', $paths.RootCert, '-CAkey', $paths.RootKey,
+                '-passin', 'env:RMX_DEVICE_CA_PASS', '-set_serial', $serial, '-out', $new,
+                '-days', "$ServerDays", '-sha256', '-extfile', $config, '-extensions', 'v3_server')) 'sign the request'
+        Assert-OpenSsl (Invoke-OpenSsl -ArgumentList @('verify', '-CAfile', $paths.RootCert, $new)) 'verify the new certificate'
+        # The file could change while the passphrase was typed.
+        if ((Get-KeyFingerprint 'x509' $new) -ne $key) { throw 'The request changed after the check. Nothing was written.' }
+        New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($destination)) -Force | Out-Null
+        Copy-Item -LiteralPath $new -Destination $destination -Force
+    }
+    finally { Remove-Item -LiteralPath $work -Recurse -Force }
+    Write-Output "Signed: $destination"
+    Write-Output 'The file is public. Upload it to the server (wiki Device-CA).'
 }
 
 if (-not $Command) {
-    Write-Err 'Usage: device-ca.ps1 init|sign|revoke|crl [csr|serial|cert] [-CaDir path] [-PassFile issuing-test-only] [-RootPassFile root-test-only]'
+    Write-Err 'Usage: device-ca.ps1 init | sign-server <request> [-CaDir path] [-OutDir path]'
     exit 2
 }
 
-$script:OpenSsl = Find-OpenSsl
-$rootPass = $null
-$issuingPass = $null
 try {
-    if ($Command -eq 'init') {
-        if (($PassFile -or $RootPassFile) -and -not ($PassFile -and $RootPassFile)) {
-            throw 'init with a passphrase file needs both -PassFile (issuing key) and -RootPassFile (root key).'
-        }
-        $rootPass = Read-Passphrase -Label 'Root CA passphrase' -File $RootPassFile -FileFlag '-RootPassFile' -Confirm:(-not $RootPassFile)
-        $issuingPass = Read-Passphrase -Label 'Issuing CA passphrase' -File $PassFile -FileFlag '-PassFile' -Confirm:(-not $PassFile)
-        if ($rootPass -ceq $issuingPass) {
-            throw 'The root passphrase and the issuing passphrase must differ.'
-        }
-        Initialize-Ca $rootPass $issuingPass
-    }
-    else {
-        if ($RootPassFile) { throw '-RootPassFile is only used by init.' }
-        $issuingPass = Read-Passphrase -Label 'Issuing CA passphrase' -File $PassFile -FileFlag '-PassFile' -Confirm:$false
-        switch ($Command) {
-            'sign' { Sign-Device $issuingPass }
-            'revoke' { Revoke-Device $issuingPass }
-            'crl' { Export-Crl $issuingPass }
-        }
+    $script:OpenSsl = Find-OpenSsl
+    switch ($Command) {
+        'init' { Initialize-Ca }
+        'sign-server' { Sign-Server }
     }
 }
 catch {
     Write-Err $_.Exception.Message
     exit 1
-}
-finally {
-    $rootPass = $null
-    $issuingPass = $null
 }
 exit 0
