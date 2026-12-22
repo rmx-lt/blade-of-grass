@@ -2,7 +2,7 @@
 
 The contract between the mower and the server: MQTT topics and payloads, commands, path and border transfer, corrections, the direct link, how a mower gets its certificates, and the bridge link between the mower's two boards. The server ([Server-App](Server-App)), the gateway firmware ([Mower-Gateway](Mower-Gateway)), the autopilot firmware ([Mower-Autopilot](Mower-Autopilot)) and the device simulator are written against this page.
 
-**Contract version: 0.6.**
+**Contract version: 0.7.**
 
 Changed on 2026-11-15 within version 0.1: what the mower follows is a **path**, not a job (§11). The names are `path_start`, mode `path`, `path.point`, `bad_path`, `path_paused`, `path_resumed` and the topics `autopilot/path/…`; the key `path.points` is new. A path segment has a `type` (`transit`, `edge`, `fill`) in place of `blade`; paths and `follow` carry no `speed`; the command `speed_limit` and the state field of that name are new (§7.1, §8, §11). The server and the device simulator follow all of it. The gateway is not affected.
 
@@ -20,7 +20,9 @@ Changed on 2026-12-22 within version 0.5: the autopilot can ask the gateway boar
 
 Changed on 2026-12-22, version 0.6: a mower gets its certificates from the server with a one-time code ([blade-of-grass#167](https://github.com/rmx-lt/blade-of-grass/issues/167)). §18 is new. The mower now serves one page without encryption, which shows the code (§17.1, §18.5). The first certificate does not come over USB any more (§17.2, §17.6). The MQTT messages did not change.
 
-**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
+Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts.
+
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
 
 ## Contents
 
@@ -58,6 +60,7 @@ Hardware the contract assumes: drive motors with encoders, blade motor(s) with a
 - The version is `major.minor`. Each side reports the version it implements in its retained state message (`protocol`, §7.1). Other messages carry no version.
 - A minor version only adds: new topics, new commands, new optional fields. Receivers ignore fields and events they do not know and answer an unknown command with `unknown_cmd`.
 - A major version may change or remove anything. While the major version is 0, a minor version may too.
+- The server accepts a mower that reports version 0.5 or a later minor version of 0. Versions 0.6 and 0.7 only add to 0.5, so the mower and the server do not have to change on the same day. A later version that changes or removes something raises this lower limit here.
 - When a board reports a `protocol` the server does not support, the server shows that and sends that board no command except `ota`.
 - Version 1 is the fully operational mower.
 
@@ -122,7 +125,7 @@ Reliable does not mean guaranteed. A reliable message is still lost when the aut
 
 ## 5. Commands and acks
 
-Commands go to `mower/<name>/cmd`. Only the server publishes commands there. A client of the direct link sends the same commands over that link (§17).
+Commands go to `mower/<name>/cmd`. Only the server publishes commands there. A client of the direct link sends the same commands over that link (§17). §5.1 has the exceptions and the differences.
 
 ```jsonc
 // command
@@ -172,6 +175,41 @@ Error codes shared by both receivers:
 
 Commands may define more codes; they are listed with the command.
 
+### 5.1 The same commands on every connection
+
+A person reaches the mower over two connections: through the server (MQTT) and over the direct link (§17). Every command of §8 works on both, with the same parameters, acks, errors and effect. This table lists every exception:
+
+| Command | Works only | Why |
+|---|---|---|
+| `cert` | over the direct link | It brings the certificate of that link from the app. Through the server, a mower gets its certificates with a one-time code (§18) |
+| `ntrip_set`, `ntrip_clear` | through the server | The server keeps the caster settings and sends them again when they change. A change from another side would be unknown to the server |
+| `ota` | through the server | The mower downloads the image from the server, and the new version confirms itself by reaching the server (§6) |
+| `path_start` | through the server | The mower downloads the path file from the server. The server checks each path against the map first, because the mower has no map (§11) |
+| `record_start`, `record_stop` | through the server | The recorded points go to the server, which owns the border and its sessions (§10) |
+
+On the other connection, these commands fail with `unknown_cmd`.
+
+The rest of the rules differ only where the connection itself is different:
+
+| Rule | Through the server | Over the direct link |
+|---|---|---|
+| Clock: `expires_at` in a command | Allowed. Without a set clock the command fails with `no_clock` | The same rule. The client does not send it, because a mower without internet has no clock |
+| Command ids | Unique among the commands of the server | Unique among the commands of the link. The mower remembers the ids of each connection separately, and sends an ack only to the connection that the command came from |
+| No ack | The server sends the command again with the same id after 5 s, up to 3 times | The client does not send it again. It reports that the mower did not answer, and the state shows the result |
+| Age of a setpoint | A setpoint more than 1 s old by its `time` is dropped (§9) | Not checked, and `time` is optional: the clocks of the phone and the mower are not the same. TCP keeps the order. The client sends no new setpoint while an earlier one waits in its send buffer |
+| Setpoints stop | After 0.5 s the motors and the blade stop (§9) | The same |
+| Connection counts as lost | After 10 s without the server (§4.2) | When the WebSocket closes, or after 5 s without a message from the client (§17.5) |
+| Lost while it controls the mower | `path` pauses, `recording` ends in `manual`, and `manual` stays (§7.1) | The motors and the blade stop, and the mode becomes `idle`. This also ends a `follow` |
+| Lost while the other side controls the mower | Nothing changes | Nothing changes |
+| Telemetry | At the periods of the catalogue (§7.2) | 5 times per second in every mode (§17.3) |
+| Monitor streams | End when the server link is lost | End when the direct link is lost |
+
+Both connections get every change of the state, the events and the telemetry, whoever is in control.
+
+**Who may send what.** A command that §8 allows in `any` mode does not depend on who is in control. The same holds for `clear_fault` and `cert`. Every other command from the side that is not in control fails with `not_in_control` (§17.4). In `idle` and `fault` no side is in control, so there both sides can send every command that the mode allows.
+
+**Which error comes first.** When more than one error applies, the mower answers with the first of these: `bad_request` for a missing or invalid `id`, `unknown_cmd`, `bad_request` for a parameter, `no_clock` or `expired`, `busy`, `not_in_control`, `wrong_mode`, then the errors of the command itself.
+
 ## 6. Firmware update
 
 `ota` (§8) updates the autopilot's image, communications included. The gateway board is not updated over the network: it is flashed over USB.
@@ -202,7 +240,7 @@ Retained. Published when the server link comes up (§4.2) and when a field chang
 
 ```json
 {
-  "protocol": "0.6",
+  "protocol": "0.7",
   "boot": 57,
   "firmware": "0.1.0",
   "previous": null,
@@ -330,7 +368,7 @@ Every event has `time`, `boot` and `seq`. `seq` counts the events since boot, fr
 
 ## 8. Autopilot commands
 
-This table is the autopilot's whole state machine. A command sent in a mode that is not listed for it fails with `wrong_mode`.
+This table is the autopilot's whole state machine, and it holds for every connection. §5.1 lists the commands that work on one connection only. A command sent in a mode that is not listed for it fails with `wrong_mode`.
 
 | `cmd` | Parameters | Allowed in | Ends in | Long-running | Notes |
 |---|---|---|---|---|---|
@@ -338,7 +376,7 @@ This table is the autopilot's whole state machine. A command sent in a mode that
 | `manual_start` | | `idle` | `manual` | | |
 | `manual_stop` | | `manual` | `idle` | | |
 | `blade` | `on` (bool), `rpm` (number) | `manual`, `recording` | unchanged | | `on: true` needs `rpm`, the speed to hold, from 0 to 3000 (§7.1, Blade speed). With `on: true` while the blade runs, the speed changes and the blade does not stop. At `rpm` 0 the blade is switched on and stands still. A missing `rpm`, or one that is not a number from 0 to 3000, fails with `bad_request` and changes nothing. `on: false` ignores `rpm`. Fails with `failed` while no valid setpoints arrive (§9) |
-| `cert` | `part`, `parts` (numbers), `data` (string) | `idle`, `fault` | unchanged | | Gives the mower a new certificate for the direct link. Only on that link: on MQTT it fails with `unknown_cmd`. §17.6 |
+| `cert` | `part`, `parts` (numbers), `data` (string) | `idle`, `fault` | unchanged | | Gives the mower a new certificate for the direct link. Only over that link (§5.1). §17.6 |
 | `speed_limit` | `limits` (object) | any | unchanged | | Sets one or more speed limits (§7.1). `limits` has one or more of `max`, `transit`, `edge`, `fill`, `manual` with a number in m/s (0 for no limit), or `null` for the firmware's default; limits not named stay as they are. Applied together and at once. An unknown name or a value that is not allowed fails with `bad_request` and changes nothing. Result: the `speed_limit` object as it now is |
 | `follow` | `points`, optional `reverse` (bool), `type` (string) | `idle`, `manual` | `path`, then back to the mode it came from | yes | Drives through 1–100 points in order; one point is "go to". `reverse: true` drives backwards without turning round. `type` is a segment type (§11) and is `transit` unless given; an unknown type fails with `bad_request`. Error: `no_fix` |
 | `record_start` | `session`, optional `spacing` (number, metres) | `idle`, `manual` | `recording` | | §10 |
@@ -684,10 +722,10 @@ Any number of streams run side by side, each with its own session, metrics, rate
 
 Errors: `bad_request` for an unknown metric, a rate a metric does not offer, or for a running session id with different metrics or rate; `over_budget` when the stream does not fit.
 
-**Keeping it alive.** The stream ends by itself `hold` seconds after the last `monitor_start`. While the user is watching, the server sends `monitor_start` again with the same session (and a new command id) every few seconds; that extends the stream without restarting the sample index. A stream also ends on `monitor_stop`, and every stream of a board ends when the server link is lost (§4.2). Nothing is kept back for later.
+**Keeping it alive.** The stream ends by itself `hold` seconds after the last `monitor_start`. While the user is watching, the server or the client of the direct link sends `monitor_start` again with the same session (and a new command id) every few seconds; that extends the stream without restarting the sample index. A stream also ends on `monitor_stop`. It belongs to the connection that started it: its samples go only there, and it ends when that connection is lost (§5.1). Nothing is kept back for later.
 
 - `monitor_stop` with a session that is not running is `done`.
-- `monitor_stop` without a session stops every stream of that board.
+- `monitor_stop` without a session stops every stream of the connection that sent it. The two connections share the budget, and their session ids are separate.
 - A session id may be used again after its stream has ended; the sample index starts from 0.
 
 **Data.** The board publishes each stream's samples on its `monitor` topic, QoS 0, one message per stream every 0.2 s (or every sample, when samples are further apart than that):
@@ -878,25 +916,24 @@ One text frame holds one JSON object of at most 4096 bytes, with two fields:
 | `state` | mower → client | The state (§7.1) |
 | `telemetry` | mower → client | Telemetry (§7.2) |
 | `event` | mower → client | An event (§7.3) |
+| `monitor` | mower → client | Samples of a stream that this client started (§15) |
 
-The objects are the ones of those sections. These points differ on the link:
+The objects are the ones of those sections. §5.1 lists how the rules for time, setpoints and a lost connection differ. These points are special to the link:
 
 - The mower sends its state right after the link opens, and again on each change.
 - The mower sends telemetry **5 times per second** in every mode, also in `idle`. Each message holds at least `battery.v`, `battery.pct`, `drive.left.speed`, `drive.right.speed`, `blade.on` and `blade.rpm`.
 - Events are sent while the link is open. An event from before is not sent later.
-- The mower has no clock without the internet. The client does not send `expires_at`, because the command would fail with `no_clock`.
-- The field `time` of a setpoint is optional, and the mower does not check its age: the clocks of the phone and the mower are not the same. TCP delivers late setpoints in order, so the newest one is applied last. The client does not send a new setpoint while an earlier one still waits in its own send buffer.
 - A frame that is not an object of this form, or has an unknown `type`, is ignored.
 
-The commands on the link are `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. Every other command fails with `unknown_cmd`.
+The commands on the link are all commands of §8, except the ones that §5.1 names.
 
 ### 17.4 Who is in control
 
 - The mower opens a new connection without a gap of 0.5 s in the setpoints of the one that is open.
 - One client uses the link at a time. A new connection closes the older one, so a phone that lost its connection can come back at once. The closed client counts as lost (§17.5). Before the mower closes the older connection, it sends that client a WebSocket close frame with the code 4001 and the reason `replaced`. A client that gets this code does not connect again by itself, because two open screens would close each other for ever.
 - The side whose command took the mower out of `idle` controls it until the mode is `idle` or `fault` again. The state field `control` says which side that is.
-- `stop` works from both sides in every mode, whoever is in control. `clear_fault` and `speed_limit` also work from both sides. `cert` does not depend on who is in control.
-- Any other command from the side that is not in control fails with `not_in_control`, and its setpoints are ignored.
+- `stop` works from both sides in every mode, whoever is in control. §5.1 says which other commands do not depend on who is in control.
+- The other commands from the side that is not in control fail with `not_in_control`, and its setpoints are ignored.
 - To take over, a side sends `stop` and then `manual_start`.
 
 ### 17.5 Link loss
