@@ -1,107 +1,125 @@
 # Device CA
 
-The device CA signs the per-device client certificates used for MQTT over TLS. It lives on the owner's PC. The server receives only the root certificate and the issuing CA's CRL. Decided 2026-11-10, part of [blade-of-grass#51](https://github.com/rmx-lt/blade-of-grass/issues/51).
+The device CA signs the login certificates of the mowers. A mower uses its login certificate for the MQTT connection to the server. The server signs these certificates. The PC of the owner keeps only the root key, and it signs one thing: the signing certificate of the server.
 
-The target is that the server signs these certificates, and a mower gets its own with a one-time code ([Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-time-code)). It is not built yet. This page describes how it works today; [blade-of-grass#168](https://github.com/rmx-lt/blade-of-grass/issues/168) changes it.
+The tool for the root key is `tools/device-ca/device-ca.ps1`. It runs `openssl` (on Windows, Git for Windows has it).
 
-The tool is `tools/device-ca/device-ca.ps1`. It shells out to `openssl` (on Windows, Git for Windows puts it on PATH). Keys are ECDSA P-256.
+## 1. Who signs what
 
-## 1. Two tiers
+| Certificate | Subject | Key is on | Signed by | Valid for | Limits |
+|---|---|---|---|---|---|
+| Root | `CN=RMX Device Root CA` | The PC, encrypted | Itself | 20 years | `CA:TRUE, pathlen:1`: one CA can follow it |
+| Signing certificate of the server | `CN=RMX Server Issuing CA` | The server | The root key, by a person at the PC | 10 years | `CA:TRUE, pathlen:0`: it signs mowers, but no other CA |
+| Login certificate of a mower | `CN=<name of the mower>` | The mower | The server | 10 years, or one day less than the signing certificate | `CA:FALSE`, only for clients |
 
-| Tier | Key | Validity | Constraint | Role |
-|---|---|---|---|---|
-| Root | ECDSA P-256, encrypted | 20 years (7300 days) | `CA:TRUE, pathlen:1` | Signs the issuing CA only. Stays on the PC. |
-| Issuing CA | ECDSA P-256, encrypted | 10 years (3650 days) | `CA:TRUE, pathlen:0` | Signs device certificates. Cannot sign another CA. |
-| Device | ECDSA P-256, from the CSR | 10 years, cut short so it ends before the issuing CA | `CA:FALSE` | Client certificate. CN is the device name. |
+All keys are ECDSA P-256. No private key moves: each one stays where it was made. The other side gets only a request or a certificate, and both are public.
 
-`pathlen:1` on the root means exactly one CA may follow it in a chain. `pathlen:0` on the issuing CA means that CA signs end-entity certificates only. Putting `pathlen:0` on the root would forbid the issuing CA, and device chains would not verify.
+The link certificate of a mower (`<name>.direct.rmx.lt`) does not come from this CA. A public authority signs it, because browsers must trust it ([Server-Infra](Server-Infra), "Mower names and certificates").
 
-The root key is used to create the issuing CA, and later only to replace that issuing CA by hand. Day to day, only the issuing key is used. The two keys are encrypted with AES-256-CBC under different passphrases. The root passphrase protects `private/root.key.pem` and stays on the PC, stored apart from the issuing passphrase. The issuing passphrase protects `private/issuing.key.pem` and is the only one `sign`, `revoke`, and `crl` ask for. They must differ, so moving the issuing CA to the server does not also hand over the root passphrase. The tool passes each passphrase to the `openssl` child process and does not write it to a file, the environment of the shell, the repo, or a log. `-PassFile` (issuing) and `-RootPassFile` (root) exist so the automated test can run; they are not for the real CA.
+## 2. How a mower gets its certificate
 
-A device certificate is valid for 3650 days or until the day before the issuing CA expires, whichever is sooner. A certificate is not renewed automatically. Revocation is a CRL.
+1. The mower makes its key and asks the server for a one-time code.
+2. A person reads the code on the page of the mower, enters it in the app and chooses the name.
+3. The server signs the login certificate, and the mower collects it.
 
-## 2. Files
+The steps are a contract: [Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-time-code). A mower that needs a new certificate does the same steps again.
 
-The default directory is `%USERPROFILE%\.rmx-device-ca`. `-CaDir` overrides it. The tool refuses a directory inside a clone of this repo, and it refuses to run `init` again over an existing root key. On Windows it removes inherited ACLs and grants the current user full control.
+## 3. The root key
 
-```
-.rmx-device-ca/
-  root.pem            public root certificate
-  issuing.pem         public issuing certificate
-  crl.pem             public issuing-CA CRL
-  openssl.cnf
-  private/
-    root.key.pem      encrypted root key
-    issuing.key.pem   encrypted issuing key
-  db/
-    index.txt         openssl CA index (serial, CN, revoked or not)
-    serial
-    crlnumber
-    newcerts/         copy of each issued device certificate
-```
-
-Names: root subject `CN=RMX Device Root CA`, issuing subject `CN=RMX Device Issuing CA`.
-
-## 3. Create the CA
+`init` makes the root. You do this once, and it is done for the real CA since 2026-11-10.
 
 ```powershell
 pwsh -File tools/device-ca/device-ca.ps1 init
 ```
 
-`init` asks for the root passphrase twice, then the issuing passphrase twice. The two passphrases must differ. It writes the files in section 2, and generates an empty CRL so a server can load `crl.pem` before any device is revoked. The CRL lifetime defaults to 3650 days (`-CrlDays`) so an untouched CRL does not expire and cut the devices off. Regenerate it on revoke, and again before `nextUpdate`.
+It asks for a new root passphrase twice, then writes two files:
 
-## 4. Sign a device certificate
-
-The CSR common name must match `^[A-Za-z0-9_-]{1,32}$`, the same rule as the device name, and must not be `app`, `events` or `status` (any case): the broker takes the CN as the username, so such a certificate would get a server login's ACL (all of `mower/#`) or collide with the shared topic `mower/status/server` (`events` stays reserved for the removed `mower/events/#` topics). The CSR key must be ECDSA P-256. Anything else is refused and nothing is issued. The openssl index has `unique_subject = yes`: revoke the current certificate before signing the same CN again.
-
-```powershell
-pwsh -File tools/device-ca/device-ca.ps1 sign C:\csr\mower-01.csr
+```
+%USERPROFILE%\.rmx-device-ca\
+  root.pem              the root certificate, public
+  private\
+    root.key.pem        the root key, encrypted with the passphrase
 ```
 
-The command asks for the issuing passphrase. It does not ask for the root passphrase.
+- `-CaDir` changes the folder. The tool refuses a folder inside this repo, and it never replaces a root key that exists.
+- The root key and its passphrase never leave the PC. Keep a copy of the folder on an offline medium, and keep the passphrase in another place.
+- You type the passphrase. It goes only to the `openssl` process, never into a file or a log. `-RootPassFile` is for the automated test, and the tool refuses it for the default folder.
+- `root.pem` is in the repo rmx-server-infra as `services/mosquitto/config/device-ca/root.pem`. The broker and the server trust the certificates below it.
 
-Outputs, next to the CSR (or in `-OutDir`):
+## 4. The names of mowers
 
-- `mower-01.device.pem`, the device certificate
-- `mower-01.chain.pem`, the device certificate followed by the issuing certificate
+A name has 1 to 32 characters of `[a-z0-9-]` and does not begin or end with `-`. The server refuses `app`, `events` and `status`. The broker takes the name in the certificate as the login name, so a certificate for `app` gets the rights of the server (all of `mower/#`), and `status` collides with the shared topic `mower/status/server`. `events` stays reserved for topics that are gone.
 
-That chain is what the device sends. Extensions on the device certificate: `basicConstraints=CA:FALSE`, `keyUsage=digitalSignature`, `extendedKeyUsage=clientAuth`, plus subject and authority key identifiers. The serial and CN are appended to `db/index.txt`.
+## 5. Sign the certificate of the server
 
-The command prints the serial. That serial is the argument to `revoke`.
+You do this once for each key of the server, and again before the signing certificate ends.
 
-## 5. Revoke and the CRL
+1. Log in to the app. Open `https://app.rmx.lt/api/device-ca/request` in the same browser. It downloads `rmx-server-issuing.csr.pem`.
+2. Sign the request:
 
-```powershell
-pwsh -File tools/device-ca/device-ca.ps1 revoke 01
-pwsh -File tools/device-ca/device-ca.ps1 revoke C:\csr\mower-01.device.pem
-pwsh -File tools/device-ca/device-ca.ps1 crl
-```
+   ```powershell
+   pwsh -File tools/device-ca/device-ca.ps1 sign-server "$env:USERPROFILE\Downloads\rmx-server-issuing.csr.pem"
+   ```
 
-`revoke` and `crl` ask for the issuing passphrase. `revoke` accepts a serial from the index or a path to the certificate, marks the row revoked, and regenerates `crl.pem`. `crl` regenerates the CRL without changing the index. The CRL is PEM and is signed by the issuing CA.
+3. Read what the command shows. If it is what you want to sign, type the root passphrase. If not, press Ctrl+C.
+4. Upload the new file `rmx-server-issuing.pem` to the server ([Server-App](Server-App), "Set up the signing key").
 
-Mosquitto checks the CRL of the CA that issued the client certificate. For these devices that is the issuing CA, not the root. `crl.pem` is the file to point `crlfile` at.
+Before it asks for the passphrase, the command refuses a request that is not exactly the one of the server:
 
-## 6. What is copied to the server
+- The file has one certificate request in PEM format and nothing else.
+- The signature of the request is correct, so the server has the private key.
+- The subject is `CN=RMX Server Issuing CA`, with no other part.
+- The key is ECDSA P-256, and the signature uses SHA-256.
+- The request asks for no extensions. The tool sets them.
 
-| File | Mosquitto setting | Notes |
+Every program can make a request with this subject. So download the request yourself over HTTPS, and do not sign a file that somebody sent you.
+
+The command writes nothing into the folder of the root key. `-OutDir` changes where the certificate goes, and `-ServerDays` changes how long it is valid. The certificate must end before the root.
+
+To renew the signing certificate, do the same steps with the same key of the server. The mowers keep their login certificates.
+
+## 6. Revocation
+
+A revoked certificate is not valid any more, although its end date is not reached. The broker reads one file with the revoked certificates, `device-crl.pem`. It holds two lists:
+
+| List | Signed by | Who changes it |
 |---|---|---|
-| `root.pem` | `cafile` | Trust anchor for device client certificates. |
-| `crl.pem` | `crlfile` | Issuing-CA CRL. Replace this file on every revoke, then reload Mosquitto. |
+| The list of the server | The signing key of the server | The server, at each revocation and before the list ends |
+| The old list `services/mosquitto/config/device-ca/crl.pem` in rmx-server-infra | The issuing CA that was on the PC (`CN=RMX Device Issuing CA`) | Nobody. It revokes serial `01` and stays as it is |
 
-The device listener is port 8884 ([rmx-server-infra#67](https://github.com/rmx-lt/rmx-server-infra/issues/67)). Password logins stay on 8883. The device sends `mower-01.chain.pem` (device certificate plus issuing certificate). The server does not need a copy of the issuing certificate when the device sends that chain.
+[Server-Infra](Server-Infra), "Device certificates: signing key and revocation list", says how the lists reach the broker.
 
-## 7. What never leaves the PC
+The server revokes the older certificates of a name after the mower logged in with a new one. There is no button in the app for a revocation yet.
 
-- `private/root.key.pem` and the root passphrase. Keep that passphrase on the PC, separate from the issuing passphrase, including after the move in section 8.
-- `private/issuing.key.pem` and the issuing passphrase, until the move in section 8
-- `db/` (the index, serials, and copies of issued certificates)
+**The old list needs no renewal.** It is valid until 2036-12-13. The issuing CA that was on the PC was made on 2026-11-10 for 10 years, so it ends before the list. After that the broker refuses its certificates because of their dates. Do not delete the list before that: without it, the broker does not refuse serial `01` as revoked.
 
-`root.pem`, `issuing.pem`, and `crl.pem` are the public files. The chain file goes to the device it belongs to.
+The PC can still have the key of that old CA, `private\issuing.key.pem`. The broker trusts certificates from this key until the old CA ends, and nothing needs the key any more. Delete it when the mower works with a certificate from the server.
 
-## 8. Moving the issuing CA later
+## 7. A mower with a revoked certificate
 
-Device management on the server ([rmx-server-app#42](https://github.com/rmx-lt/rmx-server-app/issues/42)) can take over signing without reissuing device certificates. The issuing certificate stays the same, so existing device certificates still chain to the same root.
+The broker refuses the mower at its next login. A mower that is connected stays connected until its connection ends.
 
-What moves is this issuing key, its passphrase, `issuing.pem`, and `db/` (the index has to come with the key, or a serial could be reused). The root key and the root passphrase stay on the PC. Devices keep the certificates they already have, because the issuer is the same certificate. Minting a second issuing CA is a different change: it does not invalidate certificates the current issuing CA already signed, and it is not required for the move.
+The mower cannot always see that the reason is a revocation. If the certificate is in the list, the broker sends the TLS alert `certificate_revoked`. If the server has a new signing key, the broker sends another alert. So the rule is about each refusal: after three in a row, the mower needs new certificates ([Mower-Protocol §18.1](Mower-Protocol#181-when-the-mower-asks)). Then:
 
-Replacing the issuing CA is not a command in this tool. Do it by hand on the PC: create a new issuing key encrypted with the issuing passphrase, then sign that request with `openssl x509 -req -CA root.pem -CAkey private/root.key.pem` and the root passphrase. `sign`, `revoke`, and `crl` never use the root key.
+1. The mower keeps its old certificates and still tries to connect.
+2. A person opens the page of the mower, and it shows a code.
+3. The person approves the code in the app. The mower collects new certificates and connects.
+
+A stolen mower cannot come back in this way, because it needs a person who is logged in to the app.
+
+## 8. The key of the server is lost or stolen
+
+**Lost, and there is a backup.** The encrypted backup before each deploy has the folder of the key. Restore it with `rmx-ci restore` ([Server-Infra](Server-Infra)). The certificates of the mowers stay valid. Revocations after the backup are lost, so do them again.
+
+**Stolen, or lost without a backup.** The server needs a new key, and every mower needs a new certificate. A person with a stolen key can sign a certificate for each name, also for `app`. The broker accepts these certificates until step 4 is done, so do all steps at once.
+
+1. On the server, move all files out of `services/app/data/device-ca/`.
+2. Restart the app. It makes a new key.
+3. Do section 5. The new signing certificate has the same subject and another key.
+4. Make sure that the broker loaded the new list: `sudo rmx-device-crl-sync`. From then on, it refuses each certificate of the old key.
+5. Get new certificates for each mower with a one-time code (section 2).
+6. If the key was stolen, delete the files from step 1 and do not restore this folder from an older backup.
+
+**The root key is lost.** Everything works until the signing certificate ends or the server needs a new key. Before that, make a new root in a new folder (`init -CaDir`), and replace `root.pem` in rmx-server-infra. Then do section 5 with the new root, and get new certificates for each mower.
+
+**The root key is stolen.** Do the same at once. The old root signs whatever the thief wants until the broker and the server have the new `root.pem`.

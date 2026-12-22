@@ -52,7 +52,7 @@ The frame is the deployment on the VPS. Each component in it is one Docker conta
 - **GPS corrections:** the mower gets them directly from the NTRIP caster, not through the Server, so positioning keeps working while the Server is down ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)).
 - **Inside the deployment:** every component runs in Docker. The Database sits on an internal network that only the Server can reach.
 - **Safety lives on the mower.** It stops by itself if the connection or command acknowledgements are lost, and never relies on the server to stop the blades.
-- **Device CA:** per-device client certificates are signed on the owner's PC ([Device-CA](Device-CA)). The mower logs in with its certificate. The app and PC tools use password logins.
+- **Device CA:** the server signs a client certificate for each mower. The root key stays on the owner's PC ([Device-CA](Device-CA)). The mower logs in with its certificate. The app and PC tools use password logins.
 
 ## Public endpoints
 

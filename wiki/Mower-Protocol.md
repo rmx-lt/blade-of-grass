@@ -22,7 +22,9 @@ Changed on 2026-12-22, version 0.6: a mower gets its certificates from the serve
 
 Changed on 2026-12-22, version 0.7: every command works on every connection ([blade-of-grass#163](https://github.com/rmx-lt/blade-of-grass/issues/163)). §5.1 is new: it lists the exceptions and the rules that differ between the server and the direct link. The direct link takes the message `monitor` (§17.3). §2 says which versions the server accepts. The commands `status`, `tasks`, `memory` and `network` are new ([blade-of-grass#164](https://github.com/rmx-lt/blade-of-grass/issues/164), §8.1). Logs, crash reports, the command `log_level` and the metric `direct.rssi` are new ([blade-of-grass#165](https://github.com/rmx-lt/blade-of-grass/issues/165), §19, §16.5).
 
-**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The one-time code (§18) is not built: [rmx-server-app#237](https://github.com/rmx-lt/rmx-server-app/issues/237) and [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77). Until then, the autopilot gets the certificate of the direct link over USB.
+Changed on 2026-12-22 within version 0.7: a mower also asks for new certificates when the broker refuses its login certificate ([blade-of-grass#168](https://github.com/rmx-lt/blade-of-grass/issues/168), §18.1, §18.5). The messages did not change.
+
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB.
 
 ## Contents
 
@@ -1087,7 +1089,12 @@ How the app asks the server about a code and approves it is not part of this con
 
 ### 18.1 When the mower asks
 
-- The mower needs certificates when one of the two is missing, or when one of them ended by the clock of the mower. It always gets both together.
+- The mower needs certificates in three cases. It always gets both together.
+  1. One of the two is missing.
+  2. One of them ended by the clock of the mower.
+  3. The broker refused the login certificate three times in a row, for example because it is revoked.
+- A refusal is a TLS alert (the message that ends a TLS connection with a reason) from the broker, after the mower accepted the certificate of the broker. The reason in the alert does not matter: it is `certificate_revoked` for a revoked certificate, but another one when the server has a new signing key. A lost connection, a timeout and a wrong certificate of the broker are not refusals.
+- In case 3 the mower keeps its certificates and still tries to connect. A login that works ends case 3. The direct link still works with the link certificate.
 - When it needs certificates, a person asks for them by opening its page (§18.5). The mower then asks the server for a code. While the page stays open, a new code comes by itself after the old one ended.
 - After the mower got a code, it asks for the certificates until that code ended, also when the page is closed: on a phone, the person leaves the page to open the app.
 - Without an open page, the mower does not ask for a new code. The reason is mobile data: a link certificate that ended would otherwise cause requests every few seconds, day and night.
@@ -1205,8 +1212,8 @@ The certificates stay after new firmware. No key is in a log, an event, a comman
 | State | When | The page shows |
 |---|---|---|
 | `no internet` | The mower needs certificates, and it has no internet, no set clock or no answer from the server | That the mower waits for the internet |
-| `waiting` | The mower has a code | The code, `link` as a link, and how many minutes the code is still valid |
-| `done` | Both certificates are stored and valid | The name of the mower, and that the app can connect now |
+| `waiting` | The mower has a code | If the server refused the login certificate, that is the first line. Then the code, `link` as a link, and how many minutes the code is still valid |
+| `done` | Both certificates are stored and valid, and the broker does not refuse the login certificate (§18.1) | The name of the mower, and that the app can connect now |
 | `failed` | The server refused the request, or a check of §18.4 failed | What failed, and that opening the page again starts a new try |
 
 - The page loads itself again every 5 s while it is open. That is also how the mower knows that it is open: a load within the last 15 s. In the state `failed` the page stops loading itself, so the next load comes from a person and starts a new try.
