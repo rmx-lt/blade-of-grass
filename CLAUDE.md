@@ -7,7 +7,23 @@ Applies to this repo and every component repo cloned inside it (`rmx-server/*`, 
 - **Code:** the repos of the GitHub organization `rmx-lt` (all public).
 - **Knowledge:** the wiki, https://github.com/rmx-lt/blade-of-grass/wiki. Pages live in the owning repo's `wiki/` folder and change by PR. Read [Wiki-Policy](https://github.com/rmx-lt/blade-of-grass/wiki/Wiki-Policy) (local `wiki/Wiki-Policy.md`) before writing docs. The GitHub wiki is generated from these folders by the `wiki-publish` workflow; never edit it directly. Code comments cite pages as "wiki `<Page>` §N".
 - **ESP hardware facts** true in any project (boards, chips, modules): the public hub `jRmx0/esp-knowledge` (local `C:\Repos\esp-knowledge`), read its `INDEX.md` before firmware or board work. Link its sections, never copy them. Mower-specific hardware decisions: wiki `Mower-Hardware`.
-- **Work:** issues in the matching repo, on the org project **Blade of Grass** (`gh project … 1 --owner rmx-lt`, https://github.com/orgs/rmx-lt/projects/1). Use the `planning-work-in-github-issues` skill. Every issue gets its type, the org issue fields that its type pins (Priority, Effort and others) and all board fields filled. Find what is empty with the `filling-issue-fields` skill, which reads it from GitHub, not from docs. Use the org's issue types, Epic for parents. An epic and its sub-issues stay in one repo. Large work can belong to a goal, an option of the board field Goal. A goal can have any number of epics in one repo or in several repos, and all its issues carry its option. Only the developer starts a goal. The agent can suggest one, but adds an option only when the developer says so. Small work and work outside a goal gets Goal `None`. Issues in different repos link with blocked-by, never as parent and sub-issue. Milestones are not used. Every option of a single-select board field has a description: for a goal, what it achieves. Cross-cutting work (protocol, docs) goes in this repo's issues. Every PR closes at least one open issue (`Closes #<n>` or a sidebar link; `Refs` is only a mention). Steps after merge (deploy, live check) get their own issue, blocked by the implementation issue and closed by hand. If the work belongs to a closed issue, reopen it first. `wiki-check` enforces the PR side.
+- **Work:** issues in the matching repo, on the org project **Blade of Grass** (`gh project … 1 --owner rmx-lt`, https://github.com/orgs/rmx-lt/projects/1). Use the `planning-work-in-github-issues` skill. Every issue gets its type, the org issue fields that its type pins (Priority, Effort and others) and all board fields filled. Find what is empty with the `filling-issue-fields` skill, which reads it from GitHub, not from docs. Use the org's issue types, Epic for parents. An epic and its sub-issues stay in one repo. See Goals and phases below for large work. Small work and work outside a goal gets Goal `None`. Issues in different repos link with blocked-by, never as parent and sub-issue. Milestones are not used. Every option of a single-select board field has a description: for a goal, what it achieves. Cross-cutting work (protocol, docs) goes in this repo's issues. Every PR closes at least one open issue (`Closes #<n>` or a sidebar link; `Refs` is only a mention). Steps after merge (deploy, live check) get their own issue, blocked by the implementation issue and closed by hand. If the work belongs to a closed issue, reopen it first. `wiki-check` enforces the PR side.
+
+## Goals and phases
+
+This repo is the home repo for goals and phases. Use the `working-on-a-goal` skill (gh-helper plugin) to do or write one.
+
+- **Goal:** an issue of type Goal in this repo, and an option with the same title in the board field Goal. A goal can have any number of epics in one repo or in several repos, and all its issues carry its option. The goal issue never lists them. The order of the options is the build order.
+- **Phase:** an issue of type Phase in this repo, with its goals as sub-issues. One agent run does a phase. Its own Goal field is `None`.
+- Only the developer decides which goals and phases exist. The agent can suggest one, but adds it only when the developer says so.
+
+## Agent access
+
+The developer gave agents full access on 2026-12-22. Merge your own PRs into `development` and `production`, deploy and work on the VPS without asking, when the checks pass. This holds for every rmx-lt repo. Three limits stay:
+
+- Ask before a step that can lock the developer out of the VPS (see `rmx-server-infra/CLAUDE.md`).
+- Never print or commit secrets.
+- Never stop `app` or `db` on the VPS. A deploy that recreates them is fine.
 
 ## Shared tooling
 
