@@ -26,7 +26,7 @@ Changed on 2026-12-22 within version 0.7: a mower also asks for new certificates
 
 Changed on 2026-12-23 within version 0.7: §7.2 says how the telemetry shows a GNSS module that does not answer ([blade-of-grass#180](https://github.com/rmx-lt/blade-of-grass/issues/180)). The messages did not change.
 
-**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna until [rmx-mower-autopilot#93](https://github.com/rmx-lt/rmx-mower-autopilot/issues/93), and not yet the reference point of §4.
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna until [rmx-mower-autopilot#93](https://github.com/rmx-lt/rmx-mower-autopilot/issues/93), and not yet the reference point of §4.
 
 ## Contents
 
@@ -717,7 +717,9 @@ The gateway board is a modem bridge. It carries the serial line of the SIM7600G-
 
 The link is one UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS. Gateway GPIO23 (UART2 TX) goes to autopilot GPIO33, gateway GPIO19 (UART2 RX) comes from autopilot GPIO32. The wiring is in [Mower-Hardware](Mower-Hardware). The design of the gateway is in `.espstack/architecture/` of [rmx-mower-gateway](https://github.com/rmx-lt/rmx-mower-gateway).
 
-**Verified on hardware on 2026-12-15:** the wire between the two boards carries 921600 baud in both directions without a lost byte. The messages `0x01` to `0x08` and the flow control work with the real modem. A test program on the P4 board took the place of the autopilot firmware ([results](Mower-Gateway-Tools#results-2026-12-15)). Not verified yet: the real autopilot firmware, and the version question.
+**Verified on hardware on 2026-12-15:** the wire between the two boards carries 921600 baud in both directions without a lost byte. The messages `0x01` to `0x08` and the flow control work with the real modem. A test program on the P4 board took the place of the autopilot firmware ([results](Mower-Gateway-Tools#results-2026-12-15)).
+
+**Verified on 2026-12-22 and 2026-12-23 with the autopilot firmware** of the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105): the version question gets the answer `rmx-mower-gateway,1.0.0,0900cd4`, and 99200 bytes go to the modem and come back without a wrong byte.
 
 ### 14.1 Frames
 
@@ -974,7 +976,7 @@ For orientation: the published catalogues are what counts, and the server never 
 | Autopilot | `system.temperature` | | number | °C | gauge | 10 | 10 | yes |
 
 - Processor load is read at most once per second on the autopilot: reading it briefly stops the task scheduler, which the board that drives the motors should not do often.
-- `signal.rssi` offers no fast rates: the modem answers a signal query only while its data connection is paused for 2 to 3 seconds, so the autopilot reads it once a minute.
+- `signal.rssi` offers no fast rates: the autopilot reads it once a minute. With CMUX on the modem link, the question uses its own channel, so the data connection does not have to pause. The draft [rmx-mower-autopilot PR 110](https://github.com/rmx-lt/rmx-mower-autopilot/pull/110) does it this way, and the connection stayed open on the real modem (2026-12-23).
 - `direct.rssi` is the signal of the phone or laptop on the Wi-Fi of the mower, as the mower receives it. It is null while no device is on that Wi-Fi. When there is more than one, it is the one that uses the direct link.
 - The autopilot has no disk. Their storage is flash: the settings area (`system.nvs.pct`) today, and one more metric per file system if a board gets one.
 
