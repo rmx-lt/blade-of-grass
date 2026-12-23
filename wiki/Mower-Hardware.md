@@ -110,17 +110,21 @@ The wheel encoders report a weak magnet and the blade encoder reports none, but 
 
 ### Geometry
 
-The owner drew these values in a sketch on 2026-12-21 ([blade-of-grass#68](https://github.com/rmx-lt/blade-of-grass/issues/68)). The firmware holds them as constants and reports them with the command `geometry` ([Mower-Protocol §8](Mower-Protocol#8-autopilot-commands)). The origin is the middle of the drive axle. x points forward and y points left. Values are in millimetres.
+The owner drew these values in a sketch on 2026-12-21 ([blade-of-grass#140](https://github.com/rmx-lt/blade-of-grass/issues/140)). Nobody checked the sketch with a measurement on the mower, except where the table says it. The firmware holds them as constants and reports them with the command `geometry` ([Mower-Protocol §8](Mower-Protocol#8-autopilot-commands)). The origin is the middle of the drive axle. x points forward and y points left. Values are in millimetres.
 
-| Part | Value |
-|---|---|
-| Body | 275 wide, 580 long, from x = −150 to x = 430 |
-| Front section | 400 wide (y = ±200), from x = 267.5 to 367.5, joined to the body with 45° chamfers |
-| Drive wheels | Diameter 300, width 50, centres at y = ±187.5 (track width 375) |
-| Blade | Diameter 220, centre at x = 180, y = 0. The cutting width is 220 |
-| GNSS antenna | Above the blade centre: x = 180, y = 0 |
+| Part | Value | Source |
+|---|---|---|
+| Body | 275 wide, 580 long, from x = −150 to x = 430 | Sketch |
+| Front section | 400 wide (y = ±200), from x = 267.5 to 367.5, joined to the body with 45° chamfers | Sketch |
+| Wheel diameter | 300 | Sketch. The [drive train](#drive-train) table has the same value since 2026-12-16 |
+| Wheel width | 50 | Sketch |
+| Track width | 375, so the wheel centres are at y = ±187.5 | Sketch. A measurement by hand on 2026-12-16 gave 370 |
+| Blade | Diameter 220, centre at x = 180, y = 0 | Sketch |
+| Cutting width | 220 | The diameter of the only blade |
+| GNSS antenna | Above the blade centre: x = 180, y = 0 | Sketch |
+| Height of the GNSS antenna above the ground | Not known | Not in the sketch and not measured |
 
-The track width was 0.37 m before, measured by hand. The sketch value 0.375 m replaces it.
+Without the height of the antenna, the firmware cannot calculate the height of the ground. So `position.alt` is the height of the antenna above the sea.
 
 ### What the mower can do without load
 
