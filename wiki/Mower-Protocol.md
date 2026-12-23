@@ -34,6 +34,8 @@ Changed on 2026-12-23 within version 0.7: §16.4 says when `position.heading` is
 
 Changed on 2026-12-23 within version 0.7: the mower passes only whole and undamaged RTCM 3 messages to the GNSS module, and §13 has the pauses between two connections to the caster ([blade-of-grass#194](https://github.com/rmx-lt/blade-of-grass/issues/194), §8, §13). The messages did not change.
 
+Changed on 2026-12-23 within version 0.7: the mower refuses `ntrip_set` and `ntrip_clear` while a motor runs ([blade-of-grass#198](https://github.com/rmx-lt/blade-of-grass/issues/198), §8, §13). The messages did not change.
+
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna, and not yet the reference point of §4. The change is in the draft [rmx-mower-autopilot PR 129](https://github.com/rmx-lt/rmx-mower-autopilot/pull/129). With it, the position is the reference point as soon as the heading is known, but `position.alt` stays the height of the antenna, because [nobody measured that height above the ground](Mower-Hardware#geometry).
 
 ## Contents
@@ -406,11 +408,13 @@ This table is the autopilot's whole state machine, and it holds for every connec
 | `monitor_stop` | optional `session` | any | unchanged | | §15 |
 | `ota` | `version` (string), optional `file` (string), optional `size` (number, bytes) | `idle` | `idle` | yes | Firmware update over `mower/<name>/fw/…`, §6. Result `{"version", "previous", "partition"}` |
 | `restart` | | `idle`, `fault` | | | Acks, then restarts |
-| `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and connects with them at once. The same settings again change nothing (§13) |
-| `ntrip_clear` | | any | unchanged | | Removes them; corrections stop |
+| `ntrip_set` | `host` (string), `port` (number), `mountpoint`, `user`, `password` (strings) | any | unchanged | | Stores the caster settings and connects with them at once. The same settings again change nothing (§13). Fails with `failed` while a motor runs (see below) |
+| `ntrip_clear` | | any | unchanged | | Removes them; corrections stop. Fails with `failed` while a motor runs (see below) |
 | `geometry` | | any | unchanged | | Result: the mower's geometry (Geometry below) |
 | `status`, `tasks`, `memory`, `network` | | any | unchanged | | Four commands that read the condition of the mower (§8.1) |
 | `log_level` | `level` (string), optional `seconds` (number) | any | unchanged | | Sets which log lines the mower sends (§19.2) |
+
+**`ntrip_set` and `ntrip_clear` while a motor runs.** The mower changes the stored settings only while all motors are off and no test over USB runs. If not, it answers `failed`, and the old settings stay. The reason is that a write to the flash stops both processor cores for a moment, and that can delay the control of the motors. The server keeps in mind that the mower did not take the settings. It sends them again when a later `state` (§7.1) arrives, but not within 30 s after its last try. It has no timer for this, so the mower can stay with the old settings until its state changes again or the server link comes up again.
 
 - A path carries no speed. How fast the autopilot drives is its own decision, below the speed limits (§7.1), which `speed_limit` changes at any time.
 - A path that ends by itself gets the final ack `done`; one ended by `stop` gets `cancelled`; one ended by a fault gets the fault code.
@@ -714,7 +718,7 @@ The answer is one binary MQTT payload: a 64-byte header, then the chunk's bytes.
 
 The RTK receiver needs a correction stream from an NTRIP caster. The NTRIP client (NTRIP version 1) runs on the autopilot, with its own TCP connection to the caster over LTE. That connection has no encryption. Corrections do not pass through MQTT or the server, so positioning keeps working while the server is down.
 
-- **Settings** (host, port, mount point, user, password) are stored on the autopilot and set with the autopilot command `ntrip_set` (§8). They survive restarts, so the server sends them once per mower and again when they change. The mower uses new settings at once. The same settings again change nothing. The password is never reported back.
+- **Settings** (host, port, mount point, user, password) are stored on the autopilot and set with the autopilot command `ntrip_set` (§8). They survive restarts, so the server sends them once per mower and again when they change. The mower uses new settings at once. The same settings again change nothing. While a motor runs, it does not take them (§8). The password is never reported back.
 - **Position to the caster:** the client sends the receiver's GGA sentence to the caster with the request and then every 10 s. A network caster such as LitPOS needs it to keep sending corrections. A GGA sentence without a position does not count: the client does not connect until the first one with a position. When the receiver loses its position later, the client sends the last one that had a position, so that the corrections go on.
 - **Corrections to the receiver:** the client passes only whole RTCM 3 messages with the right checksum to the receiver, unchanged. It drops all other bytes. The reason is that the connection has no encryption, and the receiver obeys text commands on the same wire. A caster with another format than RTCM 3 does not work with the mower.
 - **End of a connection:** the client closes the connection when the caster does not answer within 15 s, or when no correction arrives for 30 s.
