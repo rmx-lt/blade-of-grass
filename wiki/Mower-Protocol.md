@@ -42,6 +42,8 @@ Changed on 2026-12-23 within version 0.7: the server sends refused or unanswered
 
 Changed on 2026-12-23 within version 0.7: §9 gives the final stop time: 0.4 s in the mower, within 0.5 s over the Wi-Fi and within 1 s over LTE ([blade-of-grass#208](https://github.com/rmx-lt/blade-of-grass/issues/208)). The messages did not change.
 
+Changed on 2026-12-23 within version 0.7: firmware images have no signature any more ([blade-of-grass#210](https://github.com/rmx-lt/blade-of-grass/issues/210), §6, §12). The messages did not change.
+
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna, and not yet the reference point of §4. The change is in the draft [rmx-mower-autopilot PR 129](https://github.com/rmx-lt/rmx-mower-autopilot/pull/129). With it, the position is the reference point as soon as the heading is known, but `position.alt` stays the height of the antenna, because [nobody measured that height above the ground](Mower-Hardware#geometry). Events and streams are in the draft [rmx-mower-autopilot PR 131](https://github.com/rmx-lt/rmx-mower-autopilot/pull/131), logs in [PR 135](https://github.com/rmx-lt/rmx-mower-autopilot/pull/135), and crash reports in [PR 138](https://github.com/rmx-lt/rmx-mower-autopilot/pull/138).
 
 ## Contents
@@ -239,9 +241,11 @@ Both connections get every change of the state, the events and the telemetry, wh
 `ota` (§8) updates the autopilot's image, communications included. The gateway board is not updated over the network: it is flashed over USB.
 
 1. The autopilot acks `accepted` and downloads the image over `mower/<name>/fw/…` (§12). `file` defaults to `<version>.bin`.
-2. It stops the motors and the blade, checks the image (its signature, its version against `version`, and `size` when given), then restarts into it. The command id is kept across the restart.
+2. It stops the motors and the blade, checks the image (its SHA-256, project, chip, version against `version`, and `size` when given), then restarts into it. The command id is kept across the restart.
 3. When the new image runs and has reached the server, it confirms itself and sends the final ack `done` with the result `{"version", "previous", "partition"}`.
 4. If the new image does not get that far, the autopilot starts the old image again and sends the final ack `failed` with the error `rolled_back`.
+
+Images have no signature: who controls the server can drive the mower anyway. The checks are against damaged and wrong files.
 
 While an update runs, the autopilot answers every other command with `busy`, except `stop` (which cancels the update before the restart), `monitor_start` / `monitor_stop` and the commands that read the condition (§8.1).
 
@@ -249,7 +253,7 @@ While an update runs, the autopilot answers every other command with `busy`, exc
 |---|---|
 | `same_version` | That version is already running |
 | `download_failed` | The download did not complete (§12) |
-| `bad_image` | The image is not valid: wrong project, version or signature |
+| `bad_image` | The image is not valid: damaged, or wrong project, chip or version |
 | `bad_size` | `size` was given and does not match |
 | `low_signal` | The signal is too weak to start |
 | `rolled_back` | The new image started but did not confirm; the old one runs again |
@@ -659,7 +663,7 @@ Two topic sets use it. In each, the board publishes requests on `req`, and the s
 
 | Topics | Who asks | Files | File name |
 |---|---|---|---|
-| `mower/<name>/fw/req`, `chunk`, `res` | Autopilot | Signed autopilot images | `<version>.bin` |
+| `mower/<name>/fw/req`, `chunk`, `res` | Autopilot | Autopilot images | `<version>.bin` |
 | `mower/<name>/path/req`, `chunk`, `res` | Autopilot | Path files | `<path>.json` |
 
 The server keeps the two sets of files apart: a request on one topic set can only reach that set's files. A file name is 1–128 characters of `[A-Za-z0-9._-]`, never a directory path. A firmware image is at most 32 MiB, a path file 1 MiB.
