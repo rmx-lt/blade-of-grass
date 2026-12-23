@@ -82,7 +82,7 @@ With a low battery, the chips on the I2C bus can stop answering when the modem j
 
 - The bus is gone for 2 to 234 ms. The firmware opens it again by itself. A failure while a motor runs stops the motors, for safety.
 - The radio triggers the failure, not the power key or the start current of the modem. The battery reading was low in all tests of this table. It is not known yet if the way is the radio signal on the I2C wires or the current peaks of the transmitter.
-- **Place of the LTE antenna:** not decided. The next test moves it at least 30 cm away from the I2C hub, the encoders and their wires ([rmx-mower-autopilot#75](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75)). It is not proven yet that the distance helps.
+- **Place of the LTE antenna:** it stays where it is. The developer cannot move it, and at 12 V the fault did not come back. The tests with running motors check this again ([rmx-mower-autopilot#139](https://github.com/rmx-lt/rmx-mower-autopilot/issues/139)).
 - **RST pin of the hub board:** the chip needs a [resistor to 3.3 V](https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset) on this pin, and some boards have it. Not measured yet on the board of the mower.
 - The draft [rmx-mower-autopilot PR 107](https://github.com/rmx-lt/rmx-mower-autopilot/pull/107) restarts the modem only while the motors stand. This makes the fault rarer during a drive, but it does not remove it: the modem can also join the network again by itself.
 
