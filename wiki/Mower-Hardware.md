@@ -1,6 +1,6 @@
 # Mower hardware
 
-How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at full power on the mower, without load (2026-12-16). The wire of the bridge link is tested with a test program on the P4 (2026-12-15), not yet with the autopilot firmware.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
+How the mower's electronics split into boards, and how they are wired. **Status: the motor side is wired and tested at full power on the mower, without load (2026-12-16). The bridge link is tested with the autopilot firmware (2026-12-23), and that firmware is still a draft.** The board split was decided on 2026-10-22. The gateway became a modem bridge on 2026-12-06 ([blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96)).
 
 ## Two boards
 
@@ -23,7 +23,7 @@ One UART with TX and RX only: 921600 baud, 8N1, no RTS/CTS, no reset line. Two c
 | GPIO19 | UART2 RX ← TX | GPIO32 |
 | GND | | GND |
 
-Verified on 2026-12-15 with a test program on the P4: 921600 baud works in both directions without a lost byte ([results](Mower-Gateway-Tools#results-2026-12-15)). The real autopilot firmware does not use the link yet ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)). Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
+Verified on 2026-12-15 with a test program on the P4: 921600 baud works in both directions without a lost byte ([results](Mower-Gateway-Tools#results-2026-12-15)). Verified on 2026-12-22 and 2026-12-23 with the autopilot firmware: it reads the version of the gateway firmware, and 99200 bytes go to the modem and come back without a wrong byte. This firmware is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). Each board is flashed over its own USB port; the P4 updates its own firmware over LTE.
 
 ## Motor and sensor wiring
 
@@ -54,6 +54,24 @@ The hub is a TCA9548A at [address 0x70](https://github.com/jRmx0/esp-knowledge/b
 | 5 | Blade encoder, AS5600 | [0x36](https://github.com/jRmx0/esp-knowledge/blob/main/modules/as5600.md#address) |
 | 6 | Left wheel encoder, AS5600 | 0x36 |
 | 7 | Right wheel encoder, AS5600 | 0x36 |
+
+### Known fault: the modem radio disturbs the I2C bus
+
+When the modem joins the mobile network or leaves it, the chips on the I2C bus can stop answering. Measured on 2026-12-23 with the motors off ([table](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)):
+
+| Action | Radio of the modem | Starts or switches with a failure |
+|---|---|---|
+| Modem on | off | 0 of 5 |
+| Modem on | on | 5 of 5 |
+| Modem off | off | 0 of 5 |
+| Modem off | on | 1 of 5 |
+| Only the radio off or on | changes | 5 of 10 |
+
+- The bus is gone for 2 to 234 ms. The firmware opens it again by itself. A failure while a motor runs stops the motors, for safety.
+- The radio is the cause, not the power key or the start current of the modem. It is not known yet if the way is the radio signal on the I2C wires or the current peaks of the transmitter.
+- **Place of the LTE antenna:** not decided. The next test moves it at least 30 cm away from the I2C hub, the encoders and their wires ([rmx-mower-autopilot#75](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75)). It is not proven yet that the distance helps.
+- **RST pin of the hub board:** the chip needs a [resistor to 3.3 V](https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset) on this pin, and some boards have it. Not measured yet on the board of the mower.
+- The draft [rmx-mower-autopilot PR 107](https://github.com/rmx-lt/rmx-mower-autopilot/pull/107) restarts the modem only while the motors stand. This makes the fault rarer during a drive, but it does not remove it: the modem can also join the network again by itself.
 
 ### PWM channels
 
