@@ -24,7 +24,9 @@ Changed on 2026-12-22, version 0.7: every command works on every connection ([bl
 
 Changed on 2026-12-22 within version 0.7: a mower also asks for new certificates when the broker refuses its login certificate ([blade-of-grass#168](https://github.com/rmx-lt/blade-of-grass/issues/168), §18.1, §18.5). The messages did not change.
 
-**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB.
+Changed on 2026-12-23 within version 0.7: §7.2 says how the telemetry shows a GNSS module that does not answer ([blade-of-grass#180](https://github.com/rmx-lt/blade-of-grass/issues/180)). The messages did not change.
+
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14, except the version question ([rmx-mower-gateway#191](https://github.com/rmx-lt/rmx-mower-gateway/issues/191)). The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link is not built ([rmx-mower-autopilot#73](https://github.com/rmx-lt/rmx-mower-autopilot/issues/73)), and it has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna until [rmx-mower-autopilot#93](https://github.com/rmx-lt/rmx-mower-autopilot/issues/93), and not yet the reference point of §4.
 
 ## Contents
 
@@ -333,6 +335,7 @@ Every value the autopilot measures or computes, position included, is a metric f
 - In `idle` every metric's period is stretched to at least 10 s.
 - Metrics that belong together (the position metrics) have the same period and come from the same measurement.
 - A value that is not known is `null` (the position without a fix, the path point outside a path).
+- While the GNSS module does not answer, `gnss.fix` and `gnss.sats` are `null` too, with all `position` metrics. When it answers and has no position, `gnss.fix` is 0 (`none`) and `gnss.sats` is a number. So a broken module looks different from an antenna without a view of the sky.
 
 The server needs a few values to draw the map, run paths and fill the app's fixed indicators. It asks for them by **key** (§16.4), and the catalogue says which metric answers each key; the metric names themselves are the board's choice.
 
@@ -918,7 +921,7 @@ The list of values the server and the app use by themselves. It is the interface
 | `position.lat` | number, degrees | The mower on the map (§4) |
 | `position.lon` | number, degrees | The mower on the map (§4) |
 | `position.heading` | number, degrees | The mower's direction on the map. The receiver has one antenna, so the heading comes from movement and is null while it is not known (standing still) |
-| `gnss.fix` | enum: `none`, `single`, `dgps`, `rtk_float`, `rtk_fixed` (values 0–4) | Whether the position can be trusted |
+| `gnss.fix` | enum: `none`, `single`, `dgps`, `rtk_float`, `rtk_fixed` (values 0–4) | Whether the position can be trusted. Null while the GNSS module does not answer (§7.2) |
 | `path.point` | number | Progress along a path and where to continue (§11) |
 | `path.points` | number | The length of the path, for progress as a fraction (§11) |
 | `battery.level` | number, % | The battery indicator |
