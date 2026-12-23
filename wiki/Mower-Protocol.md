@@ -34,7 +34,9 @@ Changed on 2026-12-23 within version 0.7: §16.4 says when `position.heading` is
 
 Changed on 2026-12-23 within version 0.7: the mower passes only whole and undamaged RTCM 3 messages to the GNSS module, and §13 has the pauses between two connections to the caster ([blade-of-grass#194](https://github.com/rmx-lt/blade-of-grass/issues/194), §8, §13). The messages did not change.
 
-**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna, and not yet the reference point of §4. The change is in the draft [rmx-mower-autopilot PR 129](https://github.com/rmx-lt/rmx-mower-autopilot/pull/129). With it, the position is the reference point as soon as the heading is known, but `position.alt` stays the height of the antenna, because [nobody measured that height above the ground](Mower-Hardware#geometry).
+Changed on 2026-12-23 within version 0.7: events and log lines that wait survive a restart (§4.3, §19.1), the mower keeps 16 KB of log lines and not 64 KB (§19.1), and at most 16 streams run at a time (§15) ([blade-of-grass#196](https://github.com/rmx-lt/blade-of-grass/issues/196)). The messages did not change.
+
+**Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna, and not yet the reference point of §4. The change is in the draft [rmx-mower-autopilot PR 129](https://github.com/rmx-lt/rmx-mower-autopilot/pull/129). With it, the position is the reference point as soon as the heading is known, but `position.alt` stays the height of the antenna, because [nobody measured that height above the ground](Mower-Hardware#geometry). Events and streams are in the draft [rmx-mower-autopilot PR 131](https://github.com/rmx-lt/rmx-mower-autopilot/pull/131), logs in [PR 135](https://github.com/rmx-lt/rmx-mower-autopilot/pull/135), and crash reports in [PR 138](https://github.com/rmx-lt/rmx-mower-autopilot/pull/138).
 
 ## Contents
 
@@ -136,7 +138,7 @@ What the autopilot does when the link is lost is in §7.1 and §15 (monitor stre
 
 Commands, acks, state, events, recorded points, catalogues, log lines, crash reports and chunk requests are **reliable**: QoS 1 on MQTT. Telemetry, monitor samples and live-driving setpoints are not: a lost one is simply gone.
 
-Reliable does not mean guaranteed. A reliable message is still lost when the autopilot restarts with it in hand, or when the mower is offline longer than its MQTT client keeps unsent messages. Each flow says how it recovers: commands by the server's resend (§5), recorded points by visible gaps (§10), chunks by the requester's retry (§12, §19.3), log lines by visible gaps (§19.1), state by publishing again when the link comes up (§4.2).
+Reliable does not mean guaranteed. Events and log lines wait in a memory that keeps its content over a restart and a crash, but not over a loss of power. Another reliable message is still lost when the autopilot restarts with it in hand, or when the mower is offline longer than its MQTT client keeps unsent messages. Each flow says how it recovers: commands by the server's resend (§5), recorded points by visible gaps (§10), chunks by the requester's retry (§12, §19.3), log lines by visible gaps (§19.1), state by publishing again when the link comes up (§4.2).
 
 ## 5. Commands and acks
 
@@ -837,13 +839,13 @@ The autopilot offers it on `mower/<name>/cmd` and `mower/<name>/monitor`, for th
 | `rate` | Samples per second. It must be one of the `rates` of every metric asked for |
 | `hold` | Seconds the stream runs without being extended; default 10, at most 60 |
 
-Any number of streams run side by side, each with its own session, metrics, rate and hold. The only limit is the total: the sum of `metrics × rate` over all running streams may not exceed the board's **budget**: 400 values per second. Every `monitor_start` ack reports it in its `result`, on success and on failure, so the app can show what is left. From the autopilot:
+At most 16 streams run side by side, each with its own session, metrics, rate and hold. There is also a limit for the total: the sum of `metrics × rate` over all running streams may not exceed the board's **budget**: 400 values per second. Every `monitor_start` ack reports it in its `result`, on success and on failure, so the app can show what is left. From the autopilot:
 
 ```json
 { "id": "c-91b0", "cmd": "monitor_start", "ok": true, "state": "done", "result": { "budget": 400, "used": 200 }, "time": 1794650012.01 }
 ```
 
-Errors: `bad_request` for an unknown metric, a rate a metric does not offer, or for a running session id with different metrics or rate; `over_budget` when the stream does not fit.
+Errors: `bad_request` for an unknown metric, a rate a metric does not offer, or for a running session id with different metrics or rate; `over_budget` when the stream does not fit, or when 16 streams run.
 
 **Keeping it alive.** The stream ends by itself `hold` seconds after the last `monitor_start`. While the user is watching, the server or the client of the direct link sends `monitor_start` again with the same session (and a new command id) every few seconds; that extends the stream without restarting the sample index. A stream also ends on `monitor_stop`. It belongs to the connection that started it: its samples go only there, and it ends when that connection is lost (§5.1). Nothing is kept back for later.
 
@@ -994,6 +996,7 @@ For orientation: the published catalogues are what counts, and the server never 
 
 - Processor load is read at most once per second on the autopilot: reading it briefly stops the task scheduler, which the board that drives the motors should not do often.
 - `signal.rssi` offers no fast rates: the autopilot reads it once a minute. With CMUX on the modem link, the question uses its own channel, so the data connection does not have to pause. The draft [rmx-mower-autopilot PR 110](https://github.com/rmx-lt/rmx-mower-autopilot/pull/110) does it this way, and the connection stayed open on the real modem (2026-12-23).
+- The first firmware offers no fast rates for `system.*` and `direct.rssi`, because it measures them only each 10 s.
 - `direct.rssi` is the signal of the phone or laptop on the Wi-Fi of the mower, as the mower receives it. It is null while no device is on that Wi-Fi. When there is more than one, it is the one that uses the direct link.
 - The autopilot has no disk. Their storage is flash: the settings area (`system.nvs.pct`) today, and one more metric per file system if a board gets one.
 
@@ -1274,10 +1277,10 @@ A log line never holds a password, a key, a one-time code, a `device_code` (§18
 
 - **When.** The mower sends the lines that wait at most 2 s after the first of them was made, while the server link is up (§4.2).
 - **Limits.** One message has at most 2048 bytes, so it holds up the LTE modem for about 0.2 s. The mower sends at most 16 KB of log messages per minute, about 2.5 % of what the modem can carry (§15). It waits for the broker's answer to one message before it sends the next.
-- **Offline.** The mower keeps the newest 64 KB of lines in memory. When that is full, the oldest line goes. The same buffer holds the lines that wait because of the limit per minute. After the link comes up, the mower sends the lines in order, a full buffer in about 5 minutes.
+- **Offline.** The mower keeps the newest 16 KB of lines in memory, about 180 lines. When that is full, the oldest line goes. The same buffer holds the lines that wait because of the limit per minute. After the link comes up, the mower sends the lines in order, a full buffer in about 2 minutes.
 - **Lost lines.** Every line gets its number when it is made, also a line that is lost later. So a missing range is a gap that the server can show. Lost lines are not sent again. The lines of one message always follow each other without a gap.
 - **Repeats.** The server ignores a line whose `boot` and number it already has.
-- **Restart.** Lines that were not sent before a restart are lost, because the buffer is in memory: a write to the flash would stop the control of the motors for a moment. For a crash there is the crash report.
+- **Restart.** The buffer keeps its content over a restart and a crash, so the lines from before a crash arrive after it. After a loss of power they are lost: a write to the flash would stop the control of the motors for a moment.
 - Logs never delay the control of the motors. When a line cannot be stored at once, it is lost and leaves a gap.
 
 ### 19.2 Log level
