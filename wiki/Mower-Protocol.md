@@ -26,6 +26,8 @@ Changed on 2026-12-22 within version 0.7: a mower also asks for new certificates
 
 Changed on 2026-12-23 within version 0.7: §7.2 says how the telemetry shows a GNSS module that does not answer ([blade-of-grass#180](https://github.com/rmx-lt/blade-of-grass/issues/180)). The messages did not change.
 
+Changed on 2026-12-23 within version 0.7: a TCP reset right after the mower accepted the certificate of the broker also counts as a refused login ([blade-of-grass#184](https://github.com/rmx-lt/blade-of-grass/issues/184), §18.1). The messages did not change.
+
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna until [rmx-mower-autopilot#93](https://github.com/rmx-lt/rmx-mower-autopilot/issues/93), and not yet the reference point of §4.
 
 ## Contents
@@ -1099,6 +1101,8 @@ How the app asks the server about a code and approves it is not part of this con
   2. One of them ended by the clock of the mower.
   3. The broker refused the login certificate three times in a row, for example because it is revoked.
 - A refusal is a TLS alert (the message that ends a TLS connection with a reason) from the broker, after the mower accepted the certificate of the broker. The reason in the alert does not matter: it is `certificate_revoked` for a revoked certificate, but another one when the server has a new signing key. A lost connection, a timeout and a wrong certificate of the broker are not refusals.
+- A TCP reset during the login, after the mower accepted the certificate of the broker, also counts as a refusal. The broker closes the connection right after its alert, and the reset that follows can arrive before the mower reads the alert. Without this rule, a mower with a revoked certificate can stay locked out without notice.
+- A lost line that ends with such a reset at that moment counts too. This does no harm: after three in a row the mower only becomes ready to ask for a code, and it keeps its certificates.
 - In case 3 the mower keeps its certificates and still tries to connect. A login that works ends case 3. The direct link still works with the link certificate.
 - When it needs certificates, a person asks for them by opening its page (§18.5). The mower then asks the server for a code. While the page stays open, a new code comes by itself after the old one ended.
 - After the mower got a code, it asks for the certificates until that code ended, also when the page is closed: on a phone, the person leaves the page to open the app.
