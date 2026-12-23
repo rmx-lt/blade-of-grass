@@ -30,7 +30,6 @@ The developer gave agents full access on 2026-12-22. Merge your own PRs into `de
 This repo holds the tooling for all rmx-lt repos:
 
 - **Reusable workflows** in `.github/workflows/`: `reusable-add-to-project` (adds new issues to the board; fields stay manual), `reusable-plan-check` (reopens an issue closed as completed with unticked `- [ ]` plan steps), `reusable-wiki-check` (PR body rules), `reusable-wiki-dispatch` (triggers `wiki-publish` on wiki changes). Each repo calls them from its own trigger files `add-to-project.yml`, `plan-check.yml`, `wiki-check.yml` and (component repos) `wiki-dispatch.yml`, pinned to `@development`; canonical copies in `tools/drift/callers/split/`. blade-of-grass has its own `add-to-project.yml`, `plan-check.yml` and `wiki-check.yml` calling them locally. See wiki `Pipelines`.
-- **`tools/device-ca/device-ca.ps1`**: the offline root key of the device CA (`init`, `sign-server`). The server signs the certificates of the mowers. The CA directory stays outside the repo. See wiki `Device-CA`.
 - **`tools/rulesets/apply.py`**: one branch-ruleset definition applied to every repo (dry run by default).
 - **`tools/drift/scan.py`**: weekly `drift-scan` workflow; opens or updates one issue when a repo drifts (callers, rulesets, wiki, LICENSE, README).
 - **`tools/wiki/`**: the wiki builder and the PR checker behind `wiki-publish` and `wiki-check`.

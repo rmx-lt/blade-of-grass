@@ -1093,7 +1093,7 @@ A mower without valid certificates gets them from the server. The mower shows a 
 
 | Certificate | Used for | Private key | Signed by |
 |---|---|---|---|
-| Login certificate | The MQTT connection to the server (§3). Its CN is the name of the mower | Made by the mower, ECDSA P-256. It never leaves the board | The server, with its signing certificate ([Device-CA](Device-CA)) |
+| Login certificate | The MQTT connection to the server (§3). Its CN is the name of the mower | Made by the mower, ECDSA P-256. It never leaves the board | The server, with its own CA ([Device-CA](Device-CA)) |
 | Link certificate | The direct link (§17), for the name `<name>.direct.rmx.lt` | Made by the server, and sent together with the certificate | The public authority of the server, because browsers must trust it |
 
 How the app asks the server about a code and approves it is not part of this contract. It is in [Server-App](Server-App).
@@ -1197,7 +1197,7 @@ Answer 200, the code is approved:
 | Field | Meaning |
 |---|---|
 | `name` | The name of the mower that the person chose |
-| `login_cert` | The login certificate, then the signing certificate of the server. PEM, at most 4096 bytes |
+| `login_cert` | The login certificate, then the CA certificate of the server. PEM, at most 4096 bytes |
 | `link_cert` | The text of §17.6: the private key, the link certificate, then the intermediate certificates. PEM, at most 8192 bytes |
 
 - **The name** has 1 to 32 characters of `[a-z0-9-]` and does not begin or end with `-`. This is narrower than §3, because the name is also a DNS name. `app`, `events` and `status` are not allowed ([Device-CA](Device-CA)).
