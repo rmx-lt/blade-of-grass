@@ -702,7 +702,7 @@ The answer is one binary MQTT payload: a 64-byte header, then the chunk's bytes.
 ### 12.4 Flow
 
 - A board has **one request open per topic set**. The server answers requests on different sets side by side.
-- The board waits **10 s** for the answer. Then it asks for the same chunk again with a new `request_id`, up to 5 times in a row. After that, or on an error answer, the download has failed and the command that started it ends with `download_failed`.
+- The board waits **10 s** for the answer. Then it asks for the same chunk again with a new `request_id`, up to 5 times in a row. The error `internal` counts as no answer, because a server that shuts down can send it. After the last try, or on any other error answer, the download has failed and the command that started it ends with `download_failed`.
 - When the whole file is there, the board compares its SHA-256 with the one in the chunks.
 - The server runs one download per mower at a time where it can: the LTE modem carries about 11 KB/s in total (§15).
 
