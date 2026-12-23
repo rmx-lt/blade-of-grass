@@ -28,6 +28,8 @@ Changed on 2026-12-23 within version 0.7: §7.2 says how the telemetry shows a G
 
 Changed on 2026-12-23 within version 0.7: a TCP reset right after the mower accepted the certificate of the broker also counts as a refused login ([blade-of-grass#184](https://github.com/rmx-lt/blade-of-grass/issues/184), §18.1). The messages did not change.
 
+Changed on 2026-12-23 within version 0.7: the mower stops after 0.4 s without a setpoint, not 0.5 s, and it follows a setpoint from the server only when it can know its age ([blade-of-grass#186](https://github.com/rmx-lt/blade-of-grass/issues/186), §5.1, §9, §17.4, §17.5). The messages did not change.
+
 **Status:** this page is the target. The server implements version 0.1 on MQTT, with commands and chunk transfer. The full gateway firmware implemented the gateway side of version 0.1 on the gateway board (tag `gateway-full-final` of rmx-mower-gateway). The gateway now runs as a modem bridge and implements §14. The autopilot implements the direct link (§17) with seven commands: `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault`, `speed_limit` and `cert`. The others follow with [rmx-mower-autopilot#84](https://github.com/rmx-lt/rmx-mower-autopilot/issues/84). Its end of the bridge link works on the real boards but is not merged yet: the draft [rmx-mower-autopilot PR 105](https://github.com/rmx-lt/rmx-mower-autopilot/pull/105). It has no connection to the server yet. The server implements the one-time code (§18), and the autopilot does not yet ([rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77)). Until then, the autopilot gets the certificate of the direct link over USB. The position that the autopilot sends is the place of its antenna until [rmx-mower-autopilot#93](https://github.com/rmx-lt/rmx-mower-autopilot/issues/93), and not yet the reference point of §4.
 
 ## Contents
@@ -205,8 +207,8 @@ The rest of the rules differ only where the connection itself is different:
 | Clock: `expires_at` in a command | Allowed. Without a set clock the command fails with `no_clock` | The same rule. The client does not send it, because a mower without internet has no clock |
 | Command ids | Unique among the commands of the server | Unique among the commands of the link. The mower remembers the ids of each connection separately, and sends an ack only to the connection that the command came from |
 | No ack | The server sends the command again with the same id after 5 s, up to 3 times | The client does not send it again. It reports that the mower did not answer, and the state shows the result |
-| Age of a setpoint | A setpoint more than 1 s old by its `time` is dropped (§9) | Not checked, and `time` is optional: the clocks of the phone and the mower are not the same. TCP keeps the order. The client sends no new setpoint while an earlier one waits in its send buffer |
-| Setpoints stop | After 0.5 s the motors and the blade stop (§9) | The same |
+| Age of a setpoint | A setpoint more than 1 s old by its `time` is dropped, and also one whose age the mower cannot know (§9) | Not checked, and `time` is optional: the clocks of the phone and the mower are not the same. TCP keeps the order. The client sends no new setpoint while an earlier one waits in its send buffer |
+| Setpoints stop | After 0.4 s the motors and the blade stop (§9) | The same |
 | Connection counts as lost | After 10 s without the server (§4.2) | When the WebSocket closes, or after 5 s without a message from the client (§17.5) |
 | Lost while it controls the mower | `path` pauses, `recording` ends in `manual`, and `manual` stays (§7.1) | The motors and the blade stop, and the mode becomes `idle`. This also ends a `follow` |
 | Lost while the other side controls the mower | Nothing changes | Nothing changes |
@@ -540,13 +542,13 @@ The server publishes setpoints on `mower/<name>/drive` about 10 times per second
 | Field | Meaning |
 |---|---|
 | `seq` | Counter that grows by one per setpoint. A setpoint with a `seq` not above the last applied one is dropped |
-| `time` | When the server sent it. A setpoint more than 1 s old is dropped (messages delivered in a burst after a stall). The autopilot skips this check while its clock is not set |
+| `time` | When the server sent it. A setpoint more than 1 s old is dropped (messages delivered in a burst after a stall). The autopilot also drops a setpoint whose age it cannot know: while its own clock is not set, without a `time`, or with a `time` more than 1 s in the future |
 | `v` | Forward speed, m/s; negative is backwards. Limited to the `manual` speed limit and to `max` (§7.1) in either direction |
 | `w` | Turn rate, rad/s; positive turns left |
 
 - Setpoints are applied only in `manual` and `recording`; elsewhere they are ignored.
 - The autopilot forgets the last applied `seq` each time it enters `manual` or `recording` and after a timeout, so the next setpoint is applied whatever its `seq`. The server may start counting anywhere.
-- **Timeout:** with no valid setpoint for **0.5 s** the autopilot stops the motors and the blade, stays in its mode, and publishes the event `drive_timeout` once for that stop. The next valid setpoint moves it again.
+- **Timeout:** with no valid setpoint for **0.4 s** the autopilot stops the motors and the blade, stays in its mode, and publishes the event `drive_timeout` once for that stop. The next valid setpoint moves it again. The time starts when the last setpoint arrives. With the way over LTE, the motors then stop within 0.5 s after the last setpoint left the sender. 0.4 s allows three lost setpoints in a row. The measurement on the real mower ([rmx-mower-autopilot#123](https://github.com/rmx-lt/rmx-mower-autopilot/issues/123)) decides the final value.
 - The blade runs only while valid setpoints arrive. While the user does not steer and the blade runs, the sender keeps sending setpoints with `v` and `w` at 0.
 - The autopilot clamps `v` and `w` to its limits.
 
@@ -1039,7 +1041,7 @@ The commands on the link are all commands of §8, except the ones that §5.1 nam
 
 ### 17.4 Who is in control
 
-- The mower opens a new connection without a gap of 0.5 s in the setpoints of the one that is open.
+- The mower opens a new connection without a gap of 0.4 s in the setpoints of the one that is open.
 - One client uses the link at a time. A new connection closes the older one, so a phone that lost its connection can come back at once. The closed client counts as lost (§17.5). Before the mower closes the older connection, it sends that client a WebSocket close frame with the code 4001 and the reason `replaced`. A client that gets this code does not connect again by itself, because two open screens would close each other for ever.
 - The side whose command took the mower out of `idle` controls it until the mode is `idle` or `fault` again. The state field `control` says which side that is.
 - `stop` works from both sides in every mode, whoever is in control. §5.1 says which other commands do not depend on who is in control.
@@ -1048,7 +1050,7 @@ The commands on the link are all commands of §8, except the ones that §5.1 nam
 
 ### 17.5 Link loss
 
-- **Setpoints stop:** the rule of §9 applies unchanged. After 0.5 s without a valid setpoint, the motors and the blade stop and the event `drive_timeout` is sent. The mode stays `manual`.
+- **Setpoints stop:** the rule of §9 applies unchanged. After 0.4 s without a valid setpoint, the motors and the blade stop and the event `drive_timeout` is sent. The mode stays `manual`.
 - **Link is lost:** the WebSocket closes, or the mower receives nothing from the client for 5 s. The mower sends a WebSocket ping every second, and browsers answer it by themselves. When the link is lost while it controls the mower, the motors and the blade stop and the mode becomes `idle`.
 - **Server link is lost (§4.2) while the direct link controls the mower:** nothing changes. The rules of §7.1 for a lost server link apply only while the server is in control.
 - **Direct link is lost while the server controls the mower:** nothing changes.
