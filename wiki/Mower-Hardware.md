@@ -46,7 +46,7 @@ The battery is a TAB Mower U1-32 (lead-acid, 32 Ah). The voltage sensor is a res
 
 ### What a low battery does
 
-At a battery reading of about 4 V, the P4 still runs, but the GNSS module restarts and the I2C bus fails. Measured on 2026-12-23 without motors ([all values](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130)):
+Without the 12 V supply, the battery reading is about 4 V. The P4 still runs, but the GNSS module restarts and the I2C bus fails. When the 12 V supply was connected again, both faults stopped. Measured on 2026-12-23 without motors ([all values](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130)):
 
 | Battery reading | Starts | Restarts of the GNSS module | Failures of the I2C bus |
 |---|---|---|---|
@@ -54,8 +54,10 @@ At a battery reading of about 4 V, the P4 still runs, but the GNSS module restar
 | 12.06 to 12.22 V | 28 starts of 100 s | 0 | 0 |
 
 - **Rule:** no test of the mower counts when the battery reading is below 11 V. The scripts of the board tests read it before and after each test.
-- **Not known:** where the reading of 4 V came from, if the supply of the GNSS module falls, and what happens between 4 V and 12 V. Nobody measured the voltage at the module.
-- **Not tested:** the GNSS module and the modem at 12 V while the motors run.
+- **Not known:** if the supply of the GNSS module falls, and what happens between 4 V and 10.9 V. Nobody measured the voltage at the module.
+- **With running motors:** no restart and no I2C failure in all driving tests of 2026-12-23, with the modem online ([step B11](https://github.com/rmx-lt/rmx-mower-autopilot/issues/139)). The lowest battery reading was 10.90 V, with the wheels and the blade at full power.
+- **One restart at 12 V:** the GNSS module restarted once on 2026-12-23, with the motors off. The cause is not known ([rmx-mower-autopilot#130](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130)).
+- **Not measured:** if the battery reading is right. It shows about 12.0 V at rest, and the owner says that the battery has more charge than that. A multimeter at the battery must decide it.
 
 ### I2C hub channels
 
@@ -70,7 +72,7 @@ The hub is a TCA9548A at [address 0x70](https://github.com/jRmx0/esp-knowledge/b
 
 ### Known fault: the modem radio disturbs the I2C bus
 
-With a low battery, the chips on the I2C bus can stop answering when the modem joins the mobile network or leaves it. At 12 V, this did not happen in 28 starts, and the mower went online in 25 of them ([values](#what-a-low-battery-does)). Measured on 2026-12-23 with the motors off, at a battery reading of 3.88 to 4.01 V ([table](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)):
+Without the 12 V supply, the chips on the I2C bus can stop answering when the modem joins the mobile network or leaves it. At 12 V, this did not happen in 28 starts, and the mower went online in 25 of them ([values](#what-a-low-battery-does)). Measured on 2026-12-23 with the motors off, at a battery reading of 3.88 to 4.01 V ([table](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)):
 
 | Action | Radio of the modem | Starts or switches with a failure |
 |---|---|---|
@@ -81,8 +83,8 @@ With a low battery, the chips on the I2C bus can stop answering when the modem j
 | Only the radio off or on | changes | 5 of 10 |
 
 - The bus is gone for 2 to 234 ms. The firmware opens it again by itself. A failure while a motor runs stops the motors, for safety.
-- The radio triggers the failure, not the power key or the start current of the modem. The battery reading was low in all tests of this table. It is not known yet if the way is the radio signal on the I2C wires or the current peaks of the transmitter.
-- **Place of the LTE antenna:** it stays where it is. The developer cannot move it, and at 12 V the fault did not come back. The tests with running motors check this again ([rmx-mower-autopilot#139](https://github.com/rmx-lt/rmx-mower-autopilot/issues/139)).
+- The radio triggers the failure, not the power key or the start current of the modem. In all tests of this table, the 12 V supply was not connected. It is not known yet if the way is the radio signal on the I2C wires or the current peaks of the transmitter.
+- **Place of the LTE antenna:** it stays where it is. The developer cannot move it, and at 12 V the fault did not come back, also with running motors ([rmx-mower-autopilot#139](https://github.com/rmx-lt/rmx-mower-autopilot/issues/139)).
 - **RST pin of the hub board:** the chip needs a [resistor to 3.3 V](https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset) on this pin, and some boards have it. Not measured yet on the board of the mower.
 - The draft [rmx-mower-autopilot PR 107](https://github.com/rmx-lt/rmx-mower-autopilot/pull/107) restarts the modem only while the motors stand. This makes the fault rarer during a drive, but it does not remove it: the modem can also join the network again by itself.
 
