@@ -2,8 +2,6 @@
 
 The device CA signs the login certificates of the mowers. A mower uses its login certificate for the MQTT connection to the server. The server makes this CA itself and signs with it. No person signs anything by hand.
 
-**Status:** this page is the target. The live server follows with the next deploy.
-
 ## 1. Who signs what
 
 | Certificate | Subject | Key is on | Signed by | Valid for | Limits |
