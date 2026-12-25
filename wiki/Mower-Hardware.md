@@ -34,13 +34,13 @@ The P4 reaches everything on the motor side through one I2C bus, one cut-off lin
 | P4 GPIO1 (JP1 pin 7) | I2C hub SDA | 3.3 V |
 | P4 GPIO2 (JP1 pin 9) | I2C hub SCL | 3.3 V |
 | P4 GPIO3 (JP1 pin 11) | PWM board OE, with 2.2 kΩ from OE to the 3.3 V rail | 3.3 V logic |
-| P4 GPIO20 (JP1 pin 17) | Battery voltage sensor S | battery voltage / 4.97 |
+| P4 GPIO20 (JP1 pin 17) | Battery voltage sensor S | battery voltage / 5 |
 | P4 GND (JP1) | Common GND | 0 V |
 | 5 V rail | P4 JP1 pin 2 or 4 | 5 V (only 4.5 V measured on 2026-12-15: [rmx-mower-autopilot#36](https://github.com/rmx-lt/rmx-mower-autopilot/issues/36)) |
 | 3.3 V rail, from its own converter and not from the P4 | VCC of the I2C hub, the PWM board, the three encoders and the three motor drivers | 3.3 V (measured 3.33 V on 2026-12-15) |
 | 12 V battery | Motor supply of the three motor drivers | 12 V |
 
-The battery is a TAB Mower U1-32 (lead-acid, 32 Ah). The voltage sensor is a resistor divider: 2.53 V at 12.68 V, measured on 2026-12-15. The setting `battery_scale` is 4.97 since 2026-12-20: with 5.01 the mower read 12.62 V while a multimeter at the battery showed 12.52 V, with the motors off. The sensor's `+` pin is not connected on this module. With the wheels running, the reading is about 0.3 V lower than at the battery, probably because the wheel current shifts the ground (not proven). At 14.8 V it gives about 2.95 V. The current sensor is not connected ([rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41)).
+The battery is a TAB Mower U1-32 (lead-acid, 32 Ah). The voltage sensor is a resistor divider with the ratio 5.00 of its specification. The setting `battery_scale` is 5 since 2026-12-25. On this day the developer wired the sensor directly to the battery, because the old wiring lost voltage. The reading at rest was about 12.0 V before and 12.90 V after it. No multimeter was compared with the new wiring yet. At 14.8 V the sensor gives 2.96 V. The current sensor is not connected ([rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41)).
 
 **On the bench, never connect USB and the 5 V rail to the P4 at the same time.** Nothing separates the two supplies on the board, so they drive the same net ([hub, 5 V power path](https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#5-v-power-path)). Remove the wire to JP1 pin 2 or 4 before you connect USB.
 
@@ -57,7 +57,7 @@ Without the 12 V supply, the battery reading is about 4 V. The P4 still runs, bu
 - **Not known:** if the supply of the GNSS module falls, and what happens between 4 V and 10.9 V. Nobody measured the voltage at the module.
 - **With running motors:** no restart and no I2C failure in all driving tests of 2026-12-23, with the modem online ([step B11](https://github.com/rmx-lt/rmx-mower-autopilot/issues/139)). The lowest battery reading was 10.90 V, with the wheels and the blade at full power.
 - **One restart at 12 V:** the GNSS module restarted once on 2026-12-23, with the motors off. The cause is not known ([rmx-mower-autopilot#130](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130)).
-- **Not measured:** if the battery reading is right. It shows about 12.0 V at rest, and the owner says that the battery has more charge than that. A multimeter at the battery must decide it.
+- **Old wiring:** all readings in this section are from before 2026-12-25. They are probably too low, because the sensor was not wired directly to the battery.
 
 ### I2C hub channels
 
